@@ -1,0 +1,20 @@
+export type UserRole = "visitor" | "user" | "professional";
+
+export type ApiUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: "user" | "professional";
+  city: string;
+  preferences: string[];
+  professionalProfile: {
+    id: string;
+    businessName: string;
+    category: string;
+  } | null;
+};
+
+export type AuthSession = {
+  token: string;
+  user: ApiUser;
+};

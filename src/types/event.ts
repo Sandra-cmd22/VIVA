@@ -1,0 +1,28 @@
+export type EventItem = {
+  id: string;
+  creatorId?: string;
+  startsAt?: string;
+  title: string;
+  category: string;
+  date: string;
+  day: string;
+  time: string;
+  place: string;
+  address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  price: string;
+  organizer: string;
+  description: string;
+  image: number;
+  imageUrl?: string | null;
+  featured?: boolean;
+  sponsored?: boolean;
+  public?: boolean;
+  family?: boolean;
+  registration?: boolean;
+  audience?: string;
+  status?: string;
+  contact?: string;
+  externalLink?: string;
+};

@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: viva-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: viva
+      POSTGRES_PASSWORD: viva
+      POSTGRES_DB: viva
+    ports:
+      - "5432:5432"
+    volumes:
+      - viva_pg_data:/var/lib/postgresql/data
+
+volumes:
+  viva_pg_data:

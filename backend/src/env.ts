@@ -1,0 +1,14 @@
+import "dotenv/config";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+export const env = {
+  port: Number(process.env.PORT ?? 3000),
+  host: process.env.HOST ?? "0.0.0.0",
+  jwtSecret: process.env.JWT_SECRET ?? "dev-secret-change-me",
+  appPublicUrl: (process.env.APP_PUBLIC_URL ?? "http://localhost:8443").replace(/\/$/, ""),
+  uploadDir: path.resolve(process.env.UPLOAD_DIR ?? path.join(__dirname, "../uploads")),
+  databaseUrl: process.env.DATABASE_URL,
+};

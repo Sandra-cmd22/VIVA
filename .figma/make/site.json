@@ -1,0 +1,10 @@
+{
+  "description": "Descubra eventos locais, explore agendas públicas e salve atividades na sua cidade. Organizadores podem divulgar eventos e gerenciar publicações.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
