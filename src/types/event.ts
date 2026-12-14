@@ -2,6 +2,7 @@ export type EventItem = {
   id: string;
   creatorId?: string;
   startsAt?: string;
+  endsAt?: string | null;
   title: string;
   category: string;
   date: string;
@@ -25,4 +26,6 @@ export type EventItem = {
   status?: string;
   contact?: string;
   externalLink?: string;
+  /** Total de usuários que marcaram "Quero ir" (painel do criador). */
+  goingCount?: number;
 };

@@ -26,6 +26,7 @@ import { ListIcon } from "@solar-icons/react/linear/list";
 import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
 import { MapIcon } from "@solar-icons/react/linear/map";
 import { MapPointIcon } from "@solar-icons/react/linear/map-point";
+import { PenIcon } from "@solar-icons/react/linear/pen";
 import { MusicNoteIcon } from "@solar-icons/react/linear/music-note";
 import { RunningIcon } from "@solar-icons/react/linear/running";
 import { SettingsIcon } from "@solar-icons/react/linear/settings";
@@ -106,6 +107,7 @@ const solarIcons = {
   close: CloseIcon,
   check: CheckIcon,
   upload: UploadIcon,
+  pen: PenIcon,
   chart: ChartIcon,
   building: BuildingsIcon,
   music: MusicNoteIcon,

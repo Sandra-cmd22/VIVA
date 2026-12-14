@@ -2,6 +2,7 @@ node_modules/
 backend/uploads/
 backend/dist/
 dist/
+dev-dist/
 build/
 .cache/
 .env*

@@ -2,7 +2,7 @@ import L from "leaflet";
 import { useEffect, useRef } from "react";
 
 import "leaflet/dist/leaflet.css";
-import { PUBLISH_MAP_DEFAULT } from "./PublishLocationMap";
+import { PUBLISH_MAP_DEFAULT } from "../lib/mapConstants";
 
 const MAP_TILES =
   "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
@@ -20,18 +20,29 @@ export function EventLocationMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const userMovedRef = useRef(false);
+  const initialCoordsKey = useRef(`${lat},${lng}`);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      scrollWheelZoom: false,
+      scrollWheelZoom: true,
       dragging: true,
+      touchZoom: true,
+      doubleClickZoom: true,
       zoomControl: false,
       attributionControl: true,
     }).setView([lat, lng], hasCoords ? 16 : 13);
 
     L.control.zoom({ position: "topright" }).addTo(map);
+
+    map.on("dragstart", () => {
+      userMovedRef.current = true;
+    });
+    map.on("zoomstart", () => {
+      userMovedRef.current = true;
+    });
 
     L.tileLayer(MAP_TILES, {
       attribution:
@@ -72,7 +83,15 @@ export function EventLocationMap({
     if (!map || !pin) return;
     pin.setLatLng([lat, lng]);
     pin.setOpacity(hasCoords ? 1 : 0.45);
-    map.setView([lat, lng], hasCoords ? 16 : 13, { animate: true });
+    const key = `${lat},${lng}`;
+    if (userMovedRef.current && key === initialCoordsKey.current) return;
+    if (key !== initialCoordsKey.current) {
+      initialCoordsKey.current = key;
+      userMovedRef.current = false;
+    }
+    if (!userMovedRef.current) {
+      map.setView([lat, lng], hasCoords ? 16 : 13, { animate: true });
+    }
   }, [lat, lng, hasCoords]);
 
   return (
@@ -80,7 +99,7 @@ export function EventLocationMap({
       <div
         ref={containerRef}
         className="detail-location-map-canvas"
-        role="img"
+        role="application"
         aria-label="Mapa da localização do evento"
       />
     </div>

@@ -33,8 +33,15 @@ function formatTime(startsAt: Date) {
 
 export type EventRow = Event;
 
+function staticCoverUrl(imageFallback: number) {
+  const index = Math.max(0, Math.min(10, imageFallback));
+  return `/event-covers/cover-${String(index).padStart(2, "0")}.jpg`;
+}
+
 export function serializeEvent(event: EventRow) {
-  const imageUrl = event.imagePath ? `/uploads/${event.imagePath}` : null;
+  const imageUrl = event.imagePath
+    ? `/uploads/${event.imagePath}`
+    : staticCoverUrl(event.imageFallback);
   return {
     id: event.id,
     creatorId: event.creatorId,
@@ -66,6 +73,25 @@ export function serializeEvent(event: EventRow) {
   };
 }
 
+export function serializeCreatorListItem(
+  user: User & { professionalProfile?: ProfessionalProfile | null },
+) {
+  const prefs = user.preferences;
+  const establishment =
+    prefs && typeof prefs === "object" && !Array.isArray(prefs) && "establishment" in prefs
+      ? (prefs as { establishment?: Record<string, unknown> }).establishment
+      : undefined;
+  const displayName = user.professionalProfile?.businessName ?? user.name;
+  return {
+    id: user.id,
+    displayName,
+    name: user.name,
+    category: user.professionalProfile?.category ?? "",
+    city: user.city,
+    address: typeof establishment?.endereco === "string" ? establishment.endereco : "",
+  };
+}
+
 export function serializePublicCreator(
   user: User & { professionalProfile?: ProfessionalProfile | null },
   events: Event[],
@@ -94,6 +120,7 @@ export function serializeUser(
     name: user.name,
     role: user.role,
     city: user.city,
+    avatarUrl: user.avatarPath ? `/uploads/${user.avatarPath}` : null,
     preferences: user.preferences,
     professionalProfile: user.professionalProfile
       ? {

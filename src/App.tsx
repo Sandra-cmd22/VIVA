@@ -1,20 +1,45 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { GoogleSignInButton } from "./components/GoogleSignInButton";
+import { EventImage } from "./components/EventImage";
+import { CoverCropModal } from "./components/CoverCropModal";
+import { EventBannerPromoteModal } from "./components/EventBannerPromoteModal";
+import { HomeBoostModal } from "./components/HomeBoostModal";
 import { HomeSpotlightCarousel } from "./components/HomeSpotlightCarousel";
 import { EventLocationMap } from "./components/EventLocationMap";
 import { EventsMap } from "./components/EventsMap";
 import { PUBLISH_MAP_DEFAULT, PublishLocationMap } from "./components/PublishLocationMap";
 import { Icon } from "./Icon";
 import { buildMapsUrl } from "./lib/maps";
+import { shareEventLink } from "./lib/shareEvent";
 import type { RegisterInput } from "./api/auth";
 import { fetchCreator } from "./api/creators";
-import { getToken } from "./api/client";
-import { createEvent, fetchMyEvents, shareEvent } from "./api/events";
+import { ApiError, getToken } from "./api/client";
+import { createEvent, fetchMyEvents, updateEvent } from "./api/events";
+import { EMPTY_PUBLISH_FORM, publishFormFromEvent } from "./lib/publishDraft";
+import { markEventGoing } from "./api/going";
 import { saveEvent } from "./api/saved";
 import { useAuth } from "./hooks/useAuth";
 import { loadEventById, useEvents } from "./hooks/useEvents";
-import { useEventGoing, useGoingEventIds } from "./hooks/useEventGoing";
+import { GOING_CHANGED_EVENT, useEventGoing, useGoingEventIds } from "./hooks/useEventGoing";
+import { useReminderNotifications } from "./hooks/useReminderNotifications";
 import { useSavedEvents } from "./hooks/useSavedEvents";
+import {
+  ensureNotificationsForUser,
+  ensureNotificationsPreferenceMessage,
+  NOTIFICATIONS_PREF_KEY,
+  setNotificationsPreference,
+  syncPushSubscriptionWithServer,
+  removePushSubscriptionFromServer,
+  notificationsPreferenceOn,
+  getNotificationPermission,
+} from "./lib/pwaNotifications";
+import { geocodeSearch } from "./lib/geocode";
 import { eventMatchesQuery } from "./lib/search";
+import { useEstablishmentSearch, useEstablishments } from "./hooks/useEstablishments";
+import { useHomeBoosts } from "./hooks/useHomeBoosts";
+import { fetchMyHomeBannerBoosts } from "./api/homeBoosts";
+import type { HomeBannerBoost } from "./types/homeBoost";
+import type { EstablishmentListItem } from "./types/establishment";
 import type { CreatorProfile as CreatorProfileData } from "./types/creator";
 import type { EventItem } from "./types/event";
 import type { ApiUser, UserRole } from "./types/user";
@@ -25,7 +50,6 @@ type Page =
   | "explore"
   | "agenda"
   | "public"
-  | "organizers"
   | "publish"
   | "dashboard"
   | "plans"
@@ -55,33 +79,6 @@ const navItems = [
   ["publish", "Publicar", "plus"],
   ["profile", "Perfil", "user"],
 ] as const;
-
-function EventImage({
-  image,
-  imageUrl,
-  className = "",
-}: {
-  image: number;
-  imageUrl?: string | null;
-  className?: string;
-}) {
-  if (imageUrl) {
-    return (
-      <img
-        src={imageUrl}
-        alt=""
-        className={`event-image event-image-photo ${className}`}
-      />
-    );
-  }
-  return (
-    <div
-      className={`event-image image-${image % 6} ${className}`}
-      role="img"
-      aria-label="Fotografia ilustrativa do evento"
-    />
-  );
-}
 
 function Chip({
   children,
@@ -147,18 +144,23 @@ function Header({
   query,
   setQuery,
   role,
+  avatarUrl,
 }: {
   page: Page;
   go: (p: Page) => void;
   query: string;
   setQuery: (s: string) => void;
   role: UserRole;
+  avatarUrl?: string | null;
 }) {
   const [cityOpen, setCityOpen] = useState(false);
-  const notificationsOn = localStorage.getItem("viva_notifications") !== "off";
+  const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
+  const notificationsOn = localStorage.getItem(NOTIFICATIONS_PREF_KEY) !== "off";
   const showHeaderSearch = page === "home" || page === "explore";
   return (
-    <header className={`topbar ${showHeaderSearch ? "" : "topbar--no-search"}`.trim()}>
+    <header
+      className={`topbar ${showHeaderSearch ? "" : "topbar--no-search"}`.trim()}
+    >
       <div className="shell topbar-inner">
         <button
           className="brand topbar-brand"
@@ -173,7 +175,11 @@ function Header({
             onClick={() => go("profile")}
             aria-label={role === "visitor" ? "Entrar na conta" : "Abrir perfil"}
           >
-            <Icon name="user" size={19} />
+            {avatarUrl ? (
+              <img src={avatarUrl} alt="" className="avatar-button-photo" />
+            ) : (
+              <Icon name="user" size={19} />
+            )}
           </button>
           <div className="location-wrap mobile-header-location">
             <button
@@ -240,24 +246,12 @@ function Header({
             </div>
           )}
         </div>
-        <nav className="desktop-nav">
-          <button className={page === "home" ? "active" : ""} onClick={() => go("home")}>
-            Descobrir
-          </button>
-          <button className={page === "explore" ? "active" : ""} onClick={() => go("explore")}>
+        <nav className="desktop-nav" aria-label="Navegação principal">
+          <button className={page === "explore" || page === "home" ? "active" : ""} onClick={() => go("explore")}>
             Explorar
-          </button>
-          <button className={page === "agenda" ? "active" : ""} onClick={() => go("agenda")}>
-            Agenda
           </button>
           <button className={page === "public" ? "active" : ""} onClick={() => go("public")}>
             Agenda Pública
-          </button>
-          <button
-            className={page === "organizers" ? "active" : ""}
-            onClick={() => go("organizers")}
-          >
-            Organizadores
           </button>
         </nav>
         {showHeaderSearch && (
@@ -287,20 +281,36 @@ function Header({
         )}
         <div className="top-actions topbar-actions-desktop">
           {showHeaderSearch && (
-            <div className="top-search">
-              <Icon name="search" size={18} />
-              <input
-                aria-label="Pesquisar"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    go("explore");
-                  }
-                }}
-                placeholder="Pesquisar eventos"
-              />
+            <div className={`top-search-wrap ${desktopSearchOpen ? "is-open" : ""}`.trim()}>
+              <button
+                type="button"
+                className="icon-button top-search-compact-toggle"
+                aria-label="Abrir busca"
+                aria-expanded={desktopSearchOpen}
+                onClick={() => setDesktopSearchOpen((open) => !open)}
+              >
+                <Icon name="search" size={18} />
+              </button>
+              <div className="top-search">
+                <Icon name="search" size={18} />
+                <input
+                  aria-label="Pesquisar"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      go("explore");
+                    }
+                  }}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.closest(".top-search-wrap")?.contains(e.relatedTarget as Node)) {
+                      setDesktopSearchOpen(false);
+                    }
+                  }}
+                  placeholder="Pesquisar eventos"
+                />
+              </div>
             </div>
           )}
           <button
@@ -317,7 +327,11 @@ function Header({
             onClick={() => go("profile")}
             aria-label={role === "visitor" ? "Entrar na conta" : "Abrir perfil"}
           >
-            <Icon name="user" size={19} />
+            {avatarUrl ? (
+              <img src={avatarUrl} alt="" className="avatar-button-photo" />
+            ) : (
+              <Icon name="user" size={19} />
+            )}
           </button>
         </div>
       </div>
@@ -329,10 +343,12 @@ function AuthModal({
   onClose,
   onLogin,
   onRegister,
+  onGoogleLogin,
 }: {
   onClose: () => void;
   onLogin: (email: string, password: string) => Promise<void>;
   onRegister: (input: RegisterInput) => Promise<void>;
+  onGoogleLogin: (credential: string) => Promise<void>;
 }) {
   const [mode, setMode] = useState<"choice" | "signup" | "login" | "professional">("choice");
   const [name, setName] = useState("");
@@ -341,6 +357,19 @@ function AuthModal({
   const [category, setCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const finishGoogle = async (credential: string) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await onGoogleLogin(credential);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível entrar com Google");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -419,6 +448,14 @@ function AuthModal({
               </div>
               <Icon name="arrow" size={17} />
             </button>
+            <p className="auth-divider" role="presentation">
+              <span>ou</span>
+            </p>
+            <GoogleSignInButton
+              disabled={busy}
+              onCredential={finishGoogle}
+              onError={() => setError("Não foi possível abrir o login do Google")}
+            />
           </>
         ) : (
           <>
@@ -436,6 +473,18 @@ function AuthModal({
                   ? "Use os dados da sua conta para continuar."
                   : "Leva menos de um minuto. Você poderá editar seus dados depois."}
             </p>
+            {mode !== "professional" && (
+              <>
+                <GoogleSignInButton
+                  disabled={busy}
+                  onCredential={finishGoogle}
+                  onError={() => setError("Não foi possível abrir o login do Google")}
+                />
+                <p className="auth-divider" role="presentation">
+                  <span>ou use e-mail</span>
+                </p>
+              </>
+            )}
             <form className="auth-form" onSubmit={submit}>
               {mode !== "login" && (
                 <label>
@@ -732,14 +781,24 @@ function FeaturedCard({ event, onOpen }: { event: EventItem; onOpen: () => void 
 
 function Home({
   events,
+  homeBoosts,
+  matchedEstablishments,
+  establishmentsLoading,
   go,
   open,
+  onOpenEstablishment,
+  onOpenBoostCreator,
   query,
   setQuery,
 }: {
   events: EventItem[];
+  homeBoosts: HomeBannerBoost[];
+  matchedEstablishments: EstablishmentListItem[];
+  establishmentsLoading?: boolean;
   go: (p: Page) => void;
   open: (e: EventItem) => void;
+  onOpenEstablishment: (id: string) => void;
+  onOpenBoostCreator: (id: string) => void;
   query: string;
   setQuery: (s: string) => void;
 }) {
@@ -750,6 +809,7 @@ function Home({
     if (category && e.category !== category) return false;
     return true;
   });
+  const hasSearchResults = matchedEstablishments.length > 0 || filtered.length > 0;
   return (
     <>
       <div className="home-hero">
@@ -770,7 +830,9 @@ function Home({
             <HomeSpotlightCarousel
               className="home-hero-spotlight"
               events={events}
+              boosts={homeBoosts}
               onOpen={open}
+              onOpenBoost={onOpenBoostCreator}
             />
           )}
         </section>
@@ -798,7 +860,7 @@ function Home({
           </section>
         )}
 
-        {filtered.length === 0 ? (
+        {searching && !hasSearchResults ? (
           <EmptyState
             query={query}
             clear={() => {
@@ -807,22 +869,41 @@ function Home({
             }}
           />
         ) : searching ? (
-          <section>
-            <SectionTitle
-              title={`${filtered.length} resultado${filtered.length === 1 ? "" : "s"}`}
-              onAll={() => go("explore")}
+          <>
+            {establishmentsLoading && matchedEstablishments.length === 0 && (
+              <p className="demo-note search-places-hint">Buscando estabelecimentos…</p>
+            )}
+            <EstablishmentsSearchSection
+              items={matchedEstablishments}
+              onOpen={onOpenEstablishment}
             />
-            <div className="events-grid events-grid--home">
-              {filtered.map((event) => (
-                <EventCard
-                  key={event.id}
-                  variant="feed"
-                  event={event}
-                  onOpen={() => open(event)}
+            {filtered.length > 0 && (
+              <section>
+                <SectionTitle
+                  title={`${filtered.length} evento${filtered.length === 1 ? "" : "s"}`}
+                  onAll={() => go("explore")}
                 />
-              ))}
-            </div>
-          </section>
+                <div className="events-grid events-grid--home">
+                  {filtered.map((event) => (
+                    <EventCard
+                      key={event.id}
+                      variant="feed"
+                      event={event}
+                      onOpen={() => open(event)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            query={query}
+            clear={() => {
+              setQuery("");
+              setCategory("");
+            }}
+          />
         ) : (
           <>
             <section>
@@ -889,22 +970,6 @@ function Home({
                   ))}
               </section>
             </div>
-            <section className="public-banner">
-              <div className="public-banner-icon">
-                <Icon name="building" size={30} />
-              </div>
-              <div>
-                <span>INFORMAÇÃO DE INTERESSE PÚBLICO</span>
-                <h2>Agenda Pública</h2>
-                <p>
-                  Ações, serviços e programações promovidas por instituições públicas, reunidas em
-                  um só lugar.
-                </p>
-              </div>
-              <button onClick={() => go("public")}>
-                Ver agenda <Icon name="arrow" size={17} />
-              </button>
-            </section>
             <section>
               <SectionTitle title="Esportes e corridas" onAll={() => go("explore")} />
               <div className="horizontal-events">
@@ -947,16 +1012,66 @@ function MiniEvent({ event, onOpen }: { event: EventItem; onOpen: () => void }) 
   );
 }
 
+function EstablishmentCard({
+  item,
+  onOpen,
+}: {
+  item: EstablishmentListItem;
+  onOpen: () => void;
+}) {
+  const initials = item.displayName
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+  return (
+    <button type="button" className="establishment-card" onClick={onOpen}>
+      <span className="establishment-card-logo" aria-hidden>
+        {initials || "LN"}
+      </span>
+      <span className="establishment-card-copy">
+        <b>{item.displayName}</b>
+        <small>{item.category}</small>
+        {item.address ? <em>{item.address}</em> : null}
+      </span>
+      <Icon name="chevron" size={18} />
+    </button>
+  );
+}
+
+function EstablishmentsSearchSection({
+  items,
+  onOpen,
+}: {
+  items: EstablishmentListItem[];
+  onOpen: (id: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section className="establishment-search-section">
+      <SectionTitle
+        title={`${items.length} estabelecimento${items.length === 1 ? "" : "s"}`}
+      />
+      <div className="establishment-search-list">
+        {items.map((item) => (
+          <EstablishmentCard key={item.id} item={item} onOpen={() => onOpen(item.id)} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function EmptyState({ query, clear }: { query: string; clear: () => void }) {
   return (
     <div className="empty-state">
       <span>
         <Icon name="search" size={28} />
       </span>
-      <h2>Nenhum evento encontrado</h2>
+      <h2>Nenhum resultado encontrado</h2>
       <p>
-        Não encontramos resultados {query ? <>para “{query}”</> : "com estes filtros"}. Tente
-        ampliar sua busca.
+        Não encontramos eventos nem estabelecimentos {query ? <>para “{query}”</> : "com estes filtros"}
+        . Tente ampliar sua busca.
       </p>
       <button type="button" className="outline-button empty-state-clear" onClick={clear}>
         Limpar filtros
@@ -992,13 +1107,19 @@ function PageHero({
 
 function Explore({
   events,
+  matchedEstablishments,
+  establishmentsLoading,
   open,
+  onOpenEstablishment,
   query,
   setQuery,
   eventsLoading,
 }: {
   events: EventItem[];
+  matchedEstablishments: EstablishmentListItem[];
+  establishmentsLoading?: boolean;
   open: (e: EventItem) => void;
+  onOpenEstablishment: (id: string) => void;
   query: string;
   setQuery: (s: string) => void;
   eventsLoading?: boolean;
@@ -1030,24 +1151,14 @@ function Explore({
     setPublicOnly(false);
     setFamily(false);
   };
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    Boolean(category || date || cost || publicOnly || family);
+  const totalHits = result.length + matchedEstablishments.length;
+  const waitingPlaces = Boolean(query.trim()) && establishmentsLoading && matchedEstablishments.length === 0;
+
   return (
-    <>
-      <PageHero
-        className="explore-hero"
-        eyebrow="EXPLORE A CIDADE"
-        title="Encontre seu próximo evento"
-        text="Combine filtros e descubra experiências que têm tudo a ver com você."
-      >
-        <div className="hero-search explore-search">
-          <Icon name="search" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="O que você quer encontrar?"
-          />
-        </div>
-      </PageHero>
-      <main className="shell explore-layout">
+    <main className="shell explore-layout explore-page">
         <aside className="filter-panel">
           <div className="filter-title">
             <h3>Filtros</h3>
@@ -1114,8 +1225,18 @@ function Explore({
         <section className="results">
           <div className="results-head">
             <div>
-              <h2>{result.length} eventos encontrados</h2>
-              <p>Em Limoeiro do Norte e região</p>
+              <h2>
+                {hasActiveFilters
+                  ? `${totalHits} ${totalHits === 1 ? "resultado" : "resultados"} na busca`
+                  : `${result.length} ${result.length === 1 ? "evento" : "eventos"} em Limoeiro`}
+              </h2>
+              <p>
+                {query.trim()
+                  ? `Eventos e estabelecimentos para “${query.trim()}”`
+                  : hasActiveFilters
+                    ? "Com os filtros selecionados"
+                    : "Explore eventos e lugares na cidade"}
+              </p>
             </div>
             <div className="view-switch">
               <button
@@ -1136,27 +1257,40 @@ function Explore({
               </button>
             </div>
           </div>
-          {loading ? (
+          {loading && !query.trim() && totalHits === 0 ? (
             <Skeleton />
           ) : view === "map" ? (
             <EventsMap events={result} onOpen={open} />
-          ) : result.length === 0 ? (
+          ) : totalHits === 0 && !waitingPlaces ? (
             <EmptyState query={query} clear={clear} />
           ) : (
-            <div className="events-grid events-grid--home">
-              {result.map((event) => (
-                <EventCard
-                  key={event.id}
-                  variant="feed"
-                  event={event}
-                  onOpen={() => open(event)}
-                />
-              ))}
-            </div>
+            <>
+              {waitingPlaces && (
+                <p className="demo-note search-places-hint">Buscando estabelecimentos…</p>
+              )}
+              <EstablishmentsSearchSection
+                items={matchedEstablishments}
+                onOpen={onOpenEstablishment}
+              />
+              {loading && query.trim() && result.length === 0 ? (
+                <p className="demo-note">Carregando eventos…</p>
+              ) : null}
+              {result.length > 0 && (
+                <div className="events-grid events-grid--home">
+                  {result.map((event) => (
+                    <EventCard
+                      key={event.id}
+                      variant="feed"
+                      event={event}
+                      onOpen={() => open(event)}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </section>
-      </main>
-    </>
+    </main>
   );
 }
 
@@ -1205,13 +1339,15 @@ function MyAgenda({
   open,
   go,
   loading,
+  role,
 }: {
   events: EventItem[];
   open: (e: EventItem) => void;
   go: (p: Page) => void;
   loading: boolean;
+  role: UserRole;
 }) {
-  const goingIds = useGoingEventIds();
+  const goingIds = useGoingEventIds(role);
   const goingSet = new Set(goingIds);
   const mine = events.filter((e) => goingSet.has(e.id));
   const grouped = groupEventsByDate(mine);
@@ -1220,7 +1356,7 @@ function MyAgenda({
     <>
       <PageHero
         title="Minha agenda"
-        text="Eventos em que você marcou Quero ir. A lista fica salva neste dispositivo."
+        text="Eventos em que você marcou Quero ir na sua conta VIVA."
       />
       <main className="shell page-body my-agenda-body">
         {loading ? (
@@ -1425,18 +1561,33 @@ function formatRemindAt(iso: string | null) {
   });
 }
 
+function creatorCoverFallbackIndex(id: string) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash + id.charCodeAt(i) * 17) % 11;
+  }
+  return hash;
+}
+
 function CreatorProfile({
   creatorId,
   back,
   open,
+  viewerUserId,
+  viewerRole,
+  onBoostActivated,
 }: {
   creatorId: string;
   back: () => void;
   open: (e: EventItem) => void;
+  viewerUserId?: string | null;
+  viewerRole: UserRole;
+  onBoostActivated?: () => void;
 }) {
   const [creator, setCreator] = useState<CreatorProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [boostOpen, setBoostOpen] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -1483,9 +1634,19 @@ function CreatorProfile({
     .join("");
   const eventCountLabel =
     creator.eventCount === 1 ? "evento publicado" : "eventos publicados";
+  const isOwner =
+    viewerRole === "professional" &&
+    Boolean(viewerUserId) &&
+    viewerUserId === creator.id;
 
   return (
     <main className="creator-profile-page">
+      <HomeBoostModal
+        open={boostOpen}
+        onClose={() => setBoostOpen(false)}
+        establishmentName={creator.displayName}
+        onActivated={() => onBoostActivated?.()}
+      />
       <div className="shell breadcrumb creator-breadcrumb-desktop">
         <button type="button" onClick={back}>
           Voltar
@@ -1493,16 +1654,15 @@ function CreatorProfile({
         <Icon name="chevron" size={14} />
         <span>{creator.displayName}</span>
       </div>
-      <div className="creator-cover-stage">
-        {cover ? (
-          <EventImage
-            image={cover.image}
-            imageUrl={cover.imageUrl}
-            className="creator-cover-media"
-          />
-        ) : (
-          <div className="creator-cover-media creator-cover-fallback" aria-hidden />
-        )}
+      <div
+        className={`creator-cover-stage${cover ? "" : " creator-cover-stage--placeholder"}`}
+      >
+        <EventImage
+          image={cover?.image ?? creatorCoverFallbackIndex(creator.id)}
+          imageUrl={cover?.imageUrl}
+          className="creator-cover-media"
+          alt=""
+        />
         <div className="creator-cover-shade" aria-hidden />
         <div className="detail-hero-tools creator-cover-tools">
           <button
@@ -1518,29 +1678,24 @@ function CreatorProfile({
       <div className="creator-sheet">
         <div className="shell creator-sheet-inner">
           <section className="profile-showcase creator-profile">
-            <div className="profile-intro">
+            <div className="creator-profile-header">
               <div className="creator-avatar-wrap">
-                <span className="big-logo profile-avatar profile-avatar--round">
+                <span className="big-logo profile-avatar profile-avatar--round creator-profile-avatar">
                   {initials || "VI"}
                 </span>
-                {creator.verified && (
-                  <span
-                    className="creator-avatar-verified"
-                    title="Organizador verificado"
-                  >
-                    <Icon name="check" size={12} />
-                  </span>
-                )}
               </div>
+              <div className="profile-intro creator-profile-intro">
               <div className="profile-name-row creator-profile-headline">
                 <h1>{creator.displayName}</h1>
-                {creator.verified && (
-                  <span
-                    className="profile-verified-seal creator-verified-desktop"
-                    title="Organizador verificado"
+                {isOwner && (
+                  <button
+                    type="button"
+                    className="primary-button creator-boost-btn"
+                    onClick={() => setBoostOpen(true)}
                   >
-                    <Icon name="check" size={14} />
-                  </span>
+                    <Icon name="sparkles" size={16} />
+                    Impulsionar
+                  </button>
                 )}
               </div>
               <div className="profile-intro-content">
@@ -1570,6 +1725,7 @@ function CreatorProfile({
                   <span className="profile-highlights-sep" aria-hidden />
                   <span>{creator.city}</span>
                 </p>
+              </div>
               </div>
             </div>
             <div className="profile-body creator-profile-body">
@@ -1638,15 +1794,25 @@ function CreatorProfile({
 const DETAIL_GOING_AVATARS = ["AM", "JS", "LC", "RP"];
 
 function DetailGoingSocial({ count }: { count: number }) {
+  if (count <= 0) {
+    return (
+      <div className="detail-going detail-going--empty">
+        <p>Seja a primeira pessoa a marcar <strong>Quero ir</strong>.</p>
+      </div>
+    );
+  }
+
+  const avatarLabels = DETAIL_GOING_AVATARS.slice(0, Math.min(count, DETAIL_GOING_AVATARS.length));
+
   return (
     <div className="detail-going">
       <div className="detail-going-avatars" aria-hidden>
-        {DETAIL_GOING_AVATARS.map((label, index) => (
+        {avatarLabels.map((label, index) => (
           <span key={label} style={{ zIndex: 10 - index }}>
             {label}
           </span>
         ))}
-        <span className="detail-going-more">+</span>
+        {count > avatarLabels.length ? <span className="detail-going-more">+{count - avatarLabels.length}</span> : null}
       </div>
       <p>
         {count === 1 ? (
@@ -1667,24 +1833,32 @@ function DetailQueroIrButton({
   going,
   onClick,
   compact = false,
+  disabled = false,
 }: {
   going: boolean;
   onClick: () => void;
   compact?: boolean;
+  disabled?: boolean;
 }) {
+  const label = going ? "Desfazer" : "Quero ir";
+
   return (
     <button
       type="button"
       className={`detail-quero-ir-btn ${going ? "is-active" : ""} ${compact ? "detail-quero-ir-btn--compact" : ""}`}
       aria-pressed={going}
+      aria-label={going ? "Desfazer — remover da sua agenda" : "Quero ir — salvar na sua agenda"}
+      title={going ? "Remover da sua agenda" : undefined}
+      disabled={disabled}
       onClick={onClick}
     >
       {going ? (
-        <>
-          <Icon name="check" size={compact ? 15 : 18} /> {compact ? "Vou" : "Você quer ir"}
-        </>
+        <span className="detail-quero-ir-btn-content">
+          <Icon name="check" size={compact ? 14 : 17} aria-hidden />
+          <span>{label}</span>
+        </span>
       ) : (
-        "Quero ir"
+        <span className="detail-quero-ir-btn-content">{label}</span>
       )}
     </button>
   );
@@ -1700,6 +1874,7 @@ function Details({
   onToggleFavorite,
   onToggleReminder,
   onOpenCreator,
+  onNeedAuthForGoing,
   open,
 }: {
   event: EventItem | null;
@@ -1708,14 +1883,22 @@ function Details({
   saved: boolean;
   reminder: boolean;
   remindAt: string | null;
-  onToggleFavorite: () => void;
-  onToggleReminder: () => void;
+  onToggleFavorite: () => Promise<boolean>;
+  onToggleReminder: () => Promise<boolean>;
   onOpenCreator: (creatorId: string) => void;
+  onNeedAuthForGoing: () => void;
   open: (e: EventItem) => void;
 }) {
   const [shared, setShared] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [aboutExpanded, setAboutExpanded] = useState(false);
+  const eventId = event?.id ?? "";
+  const {
+    going,
+    toggle: toggleGoing,
+    count: goingCount,
+    toggling: goingToggling,
+  } = useEventGoing(eventId);
   if (!event)
     return (
       <div className="shell unavailable">
@@ -1729,29 +1912,78 @@ function Details({
     );
   const share = async () => {
     try {
-      const { shareUrl } = await shareEvent(event.id);
-      await navigator.clipboard?.writeText(shareUrl);
-    } catch {
-      await navigator.clipboard?.writeText(`${event.title} — VIVA`);
-    }
-    setShared(true);
-    setTimeout(() => setShared(false), 1800);
-  };
-  const handleFavorite = () => {
-    void onToggleFavorite().then(() => {
-      setSaveNotice(saved ? "Removido dos favoritos" : "Evento favoritado");
-      setTimeout(() => setSaveNotice(null), 2600);
-    });
-  };
-  const handleReminder = () => {
-    void onToggleReminder().then(() => {
+      const outcome = await shareEventLink({
+        eventId: event.id,
+        title: event.title,
+        description: event.description,
+      });
+      setSaveNotice(outcome === "native" ? "Compartilhado" : "Link copiado");
+      setShared(true);
+      setTimeout(() => {
+        setShared(false);
+        setSaveNotice(null);
+      }, 2600);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setSaveNotice(
-        reminder
-          ? "Lembrete desativado"
-          : `Lembrete ativado${formatRemindAt(remindAt) ? ` · ${formatRemindAt(remindAt)}` : ""}`,
+        error instanceof ApiError ? error.message : "Não foi possível compartilhar",
       );
       setTimeout(() => setSaveNotice(null), 3200);
-    });
+    }
+  };
+  const handleFavorite = async () => {
+    const wasSaved = saved;
+    try {
+      const applied = await onToggleFavorite();
+      if (!applied) return;
+      setSaveNotice(wasSaved ? "Removido dos favoritos" : "Evento favoritado");
+      setTimeout(() => setSaveNotice(null), 2600);
+    } catch (error) {
+      setSaveNotice(error instanceof ApiError ? error.message : "Não foi possível favoritar");
+      setTimeout(() => setSaveNotice(null), 3200);
+    }
+  };
+  const handleReminder = async () => {
+    const wasOn = reminder;
+    try {
+      const applied = await onToggleReminder();
+      if (!applied) return;
+      setSaveNotice(
+        wasOn
+          ? "Lembrete desativado"
+          : "Lembrete ativado — você será avisado antes do evento",
+      );
+      setTimeout(() => setSaveNotice(null), 3200);
+    } catch (error) {
+      setSaveNotice(error instanceof ApiError ? error.message : "Não foi possível ativar lembrete");
+      setTimeout(() => setSaveNotice(null), 3200);
+    }
+  };
+  const handleGoing = async () => {
+    const wasOn = going;
+    try {
+      if (!getToken()) {
+        onNeedAuthForGoing();
+        return;
+      }
+      const applied = await toggleGoing();
+      if (!applied) {
+        setSaveNotice("Aguarde ou faça login novamente no app.");
+        setTimeout(() => setSaveNotice(null), 3200);
+        return;
+      }
+      setSaveNotice(
+        wasOn ? "Removido da sua agenda" : "Confirmado — você marcou Quero ir",
+      );
+      setTimeout(() => setSaveNotice(null), 2800);
+    } catch (error) {
+      const msg =
+        error instanceof ApiError
+          ? error.message
+          : "Não foi possível salvar. Confira a internet e se a API está ativa (pnpm dev:all).";
+      setSaveNotice(msg);
+      setTimeout(() => setSaveNotice(null), 4200);
+    }
   };
   const remindLabel = formatRemindAt(remindAt);
   const organizerInitials = event.organizer
@@ -1760,7 +1992,6 @@ function Details({
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase())
     .join("");
-  const { going, toggle: toggleGoing, count: goingCount } = useEventGoing(event.id);
   const detailDateLabel = `${event.date.charAt(0)}${event.date.slice(1).toLowerCase()}, ${event.day.toLowerCase()}`;
   const aboutNote =
     " Esta publicação usa dados demonstrativos criados para apresentar a experiência do VIVA. Verifique disponibilidade, horários e condições diretamente com o organizador.";
@@ -1825,7 +2056,12 @@ function Details({
                     {event.place} · {event.address}
                   </span>
                 </p>
-                <DetailQueroIrButton going={going} onClick={toggleGoing} compact />
+                <DetailQueroIrButton
+                  going={going}
+                  onClick={() => void handleGoing()}
+                  compact
+                  disabled={goingToggling}
+                />
               </div>
               <p className="detail-meta-line">
                 <Icon name="calendar" size={17} />
@@ -1859,6 +2095,7 @@ function Details({
                 {shared ? "Link copiado" : "Compartilhar"}
               </button>
             </div>
+            {saveNotice && <p className="save-notice save-notice-mobile">{saveNotice}</p>}
             <section className="detail-about-section">
               <h2>Sobre</h2>
               <p className={aboutExpanded ? "detail-about-expanded" : "detail-about-clamp"}>
@@ -1972,7 +2209,14 @@ function Details({
           </article>
         <aside className="detail-aside">
           <div className="ticket-card">
-            <h3>Informações do evento</h3>
+            <h3 className="detail-aside-card-title">Informações do evento</h3>
+            <div className="detail-aside-primary-action">
+              <DetailQueroIrButton
+              going={going}
+              onClick={() => void handleGoing()}
+              disabled={goingToggling}
+            />
+            </div>
             <div>
               <Icon name="calendar" />
               <span>
@@ -1989,16 +2233,21 @@ function Details({
                 <b>{event.time}</b>
               </span>
             </div>
-            <div className="detail-aside-address-row">
-              <div>
-                <Icon name="pin" />
-                <span>
-                  <small>Local</small>
-                  <b>{event.place}</b>
-                </span>
-              </div>
-              <DetailQueroIrButton going={going} onClick={toggleGoing} compact />
+            <div>
+              <Icon name="pin" />
+              <span>
+                <small>Local</small>
+                <b>{event.place}</b>
+              </span>
             </div>
+            <a
+              className="detail-maps-link detail-aside-maps-link"
+              href={buildMapsUrl(event)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Abrir no mapa <Icon name="arrow" size={15} />
+            </a>
             <div>
               <Icon name="user" />
               <span>
@@ -2077,128 +2326,14 @@ function Details({
         </div>
       </section>
       <div className="detail-quero-ir-bar">
-        <DetailQueroIrButton going={going} onClick={toggleGoing} />
+        {saveNotice && <p className="detail-quero-ir-bar-notice">{saveNotice}</p>}
+        <DetailQueroIrButton
+          going={going}
+          onClick={() => void handleGoing()}
+          disabled={goingToggling}
+        />
       </div>
     </main>
-  );
-}
-
-const organizers = [
-  { name: "Casa de Saberes", category: "Cultura e educação", initials: "CS", count: 8, image: 2 },
-  { name: "Runners Vale", category: "Esportes e bem-estar", initials: "RV", count: 5, image: 1 },
-  { name: "Sabores do Jaguaribe", category: "Gastronomia", initials: "SJ", count: 12, image: 4 },
-  { name: "Centro Cultural", category: "Arte e cultura", initials: "CC", count: 7, image: 0 },
-];
-
-function Organizers({ go, events }: { go: (p: Page) => void; events: EventItem[] }) {
-  const [selected, setSelected] = useState(0);
-  const org = organizers[selected];
-  return (
-    <>
-      <PageHero
-        eyebrow="QUEM FAZ A CIDADE ACONTECER"
-        title="Organizadores e lugares"
-        text="Conheça estabelecimentos, coletivos e profissionais que movimentam Limoeiro."
-      />
-      <main className="shell page-body">
-        <div className="organizer-grid">
-          {organizers.map((o, i) => (
-            <button
-              key={o.name}
-              onClick={() => setSelected(i)}
-              className={`org-card ${selected === i ? "selected" : ""}`}
-            >
-              <EventImage image={o.image} />
-              <span className="org-logo">{o.initials}</span>
-              <h3>{o.name}</h3>
-              <p>{o.category}</p>
-              <small>{o.count} eventos publicados</small>
-            </button>
-          ))}
-        </div>
-        <section className="profile-showcase">
-          <div className="profile-cover-block">
-            <div className="profile-cover">
-              <EventImage image={org.image} />
-            </div>
-            <div className="profile-cover-shade" aria-hidden />
-          </div>
-          <div className="profile-intro profile-intro--actions">
-            <span className="big-logo profile-avatar">{org.initials}</span>
-            <div className="profile-intro-content">
-              <div className="profile-intro-top">
-                <div>
-                  <div className="profile-name-row">
-                    <h1>{org.name}</h1>
-                    <span className="profile-verified-seal" title="Organizador verificado">
-                      <Icon name="check" size={14} />
-                    </span>
-                  </div>
-                  <p className="profile-subtitle">
-                    {org.category} · Limoeiro do Norte — CE
-                  </p>
-                  <p className="profile-highlights">
-                    <span>
-                      <strong>{org.count}</strong> eventos publicados
-                    </span>
-                    <span className="profile-highlights-sep" aria-hidden />
-                    <span>Limoeiro do Norte — CE</span>
-                  </p>
-                </div>
-                <button type="button" className="outline-button profile-follow-btn">
-                  Seguir perfil
-                </button>
-              </div>
-            </div>
-          </div>
-          <div className="profile-body">
-            <div className="profile-panel">
-              <h2>Sobre</h2>
-              <p>
-                Um espaço criado para conectar pessoas, valorizar talentos locais e produzir
-                experiências memoráveis no Vale do Jaguaribe.
-              </p>
-              <ul className="profile-meta">
-                <li>
-                  <Icon name="pin" size={18} />
-                  <span>
-                    <small>Local</small>
-                    <b>Centro, Limoeiro do Norte — CE</b>
-                  </span>
-                </li>
-                <li>
-                  <Icon name="clock" size={18} />
-                  <span>
-                    <small>Atendimento</small>
-                    <b>Segunda a sábado, 9h às 20h</b>
-                  </span>
-                </li>
-                <li>
-                  <Icon name="user" size={18} />
-                  <span>
-                    <small>Rede</small>
-                    <b>@perfil.exemplo</b>
-                  </span>
-                </li>
-              </ul>
-            </div>
-            <div className="profile-panel profile-panel-compact">
-              <h2>Próximas datas</h2>
-              {events[selected % events.length] ? (
-                <div className="profile-mini-list">
-                  <MiniEvent
-                    event={events[selected % events.length]!}
-                    onOpen={() => go("home")}
-                  />
-                </div>
-              ) : (
-                <p className="profile-empty">Nenhum evento publicado no momento.</p>
-              )}
-            </div>
-          </div>
-        </section>
-      </main>
-    </>
   );
 }
 
@@ -2216,40 +2351,41 @@ function ApiBanner({ message, onRetry }: { message: string; onRetry: () => void 
 function Publish({
   go,
   onPublished,
+  editEvent,
+  onEditDone,
 }: {
   go: (p: Page) => void;
   onPublished?: () => void;
+  editEvent?: EventItem | null;
+  onEditDone?: () => void;
 }) {
+  const isEdit = Boolean(editEvent?.id);
   const [step, setStep] = useState(1);
   const [successOpen, setSuccessOpen] = useState(false);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [coverError, setCoverError] = useState<string | null>(null);
+  const [coverCropOpen, setCoverCropOpen] = useState(false);
+  const [coverCropFile, setCoverCropFile] = useState<File | null>(null);
+  const [coverSourceFile, setCoverSourceFile] = useState<File | null>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [mapRecenter, setMapRecenter] = useState(0);
   const coverAccept = "image/jpeg,image/jpg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif";
-  const [form, setForm] = useState({
-    title: "",
-    category: "",
-    description: "",
-    date: "",
-    start: "",
-    end: "",
-    place: "",
-    address: "",
-    free: true,
-    price: "",
-    organizer: "",
-    contact: "",
-    link: "",
-    family: true,
-    registration: false,
-    mapEnabled: false,
-    mapConfirmed: false,
-    latitude: null as number | null,
-    longitude: null as number | null,
-  });
+  const [form, setForm] = useState(EMPTY_PUBLISH_FORM);
+
+  useEffect(() => {
+    if (!editEvent?.id) return;
+    setStep(1);
+    setSubmitError(null);
+    setForm(publishFormFromEvent(editEvent));
+    setCoverFile(null);
+    setCoverSourceFile(null);
+    setCoverError(null);
+    if (coverPreview?.startsWith("blob:")) URL.revokeObjectURL(coverPreview);
+    setCoverPreview(editEvent.imageUrl || null);
+  }, [editEvent?.id]);
   const change = (key: string, value: string | boolean | number | null) =>
     setForm({ ...form, [key]: value });
   const publishFormError = (current: number): string | null => {
@@ -2288,9 +2424,22 @@ function Publish({
       setCoverError("A imagem passa de 8 MB. Escolha um arquivo menor.");
       return;
     }
-    setCoverFile(file);
+    setCoverCropFile(file);
+    setCoverCropOpen(true);
+  };
+  const applyCroppedCover = (file: File, previewUrl: string) => {
     if (coverPreview) URL.revokeObjectURL(coverPreview);
-    setCoverPreview(URL.createObjectURL(file));
+    setCoverSourceFile(coverCropFile);
+    setCoverFile(file);
+    setCoverPreview(previewUrl);
+    setCoverCropOpen(false);
+    setCoverCropFile(null);
+    if (coverInputRef.current) coverInputRef.current.value = "";
+  };
+  const closeCoverCrop = () => {
+    setCoverCropOpen(false);
+    setCoverCropFile(null);
+    if (coverInputRef.current) coverInputRef.current.value = "";
   };
   const publishEvent = async () => {
     const validationError = publishFormError(3);
@@ -2304,27 +2453,32 @@ function Publish({
     }
     setSubmitError(null);
     setSubmitting(true);
+    const payload = {
+      title: form.title.trim(),
+      category: form.category,
+      description: form.description.trim(),
+      date: form.date,
+      start: form.start,
+      end: form.end || undefined,
+      place: form.place.trim(),
+      address: form.address.trim(),
+      free: form.free,
+      price: form.price,
+      organizer: form.organizer.trim(),
+      contact: form.contact.trim(),
+      link: form.link.trim(),
+      family: form.family,
+      registration: form.registration,
+      latitude: form.mapEnabled ? form.latitude : null,
+      longitude: form.mapEnabled ? form.longitude : null,
+      cover: coverFile,
+    };
     try {
-      await createEvent({
-        title: form.title.trim(),
-        category: form.category,
-        description: form.description.trim(),
-        date: form.date,
-        start: form.start,
-        end: form.end || undefined,
-        place: form.place.trim(),
-        address: form.address.trim(),
-        free: form.free,
-        price: form.price,
-        organizer: form.organizer.trim(),
-        contact: form.contact.trim(),
-        link: form.link.trim(),
-        family: form.family,
-        registration: form.registration,
-        latitude: form.mapEnabled ? form.latitude : null,
-        longitude: form.mapEnabled ? form.longitude : null,
-        cover: coverFile,
-      });
+      if (isEdit && editEvent) {
+        await updateEvent(editEvent.id, payload);
+      } else {
+        await createEvent(payload);
+      }
       setSuccessOpen(true);
       onPublished?.();
     } catch (err) {
@@ -2347,70 +2501,41 @@ function Publish({
     }
     void publishEvent();
   };
-  const closeSuccess = (next: "home" | "again") => {
+  const closeSuccess = (next: "home" | "again" | "dashboard") => {
     setSuccessOpen(false);
     if (next === "home") {
       go("home");
       return;
     }
+    if (next === "dashboard") {
+      go("dashboard");
+      return;
+    }
     setStep(1);
     setCoverFile(null);
+    setCoverSourceFile(null);
     if (coverPreview) URL.revokeObjectURL(coverPreview);
     setCoverPreview(null);
-    setForm({
-      title: "",
-      category: "",
-      description: "",
-      date: "",
-      start: "",
-      end: "",
-      place: "",
-      address: "",
-      free: true,
-      price: "",
-      organizer: "",
-      contact: "",
-      link: "",
-      family: true,
-      registration: false,
-      mapEnabled: false,
-      mapConfirmed: false,
-      latitude: null,
-      longitude: null,
-    });
+    setForm(EMPTY_PUBLISH_FORM);
+    onEditDone?.();
   };
 
   const geocodePublishAddress = async () => {
-    const query = [form.address.trim(), form.place.trim(), "Limoeiro do Norte, CE"]
-      .filter(Boolean)
-      .join(", ");
+    const query = [form.address.trim(), form.place.trim()].filter(Boolean).join(", ");
     if (!query) return;
     try {
-      const url = new URL("https://nominatim.openstreetmap.org/search");
-      url.searchParams.set("format", "json");
-      url.searchParams.set("limit", "1");
-      url.searchParams.set("q", query);
-      const res = await fetch(url.toString(), {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "VIVA-Eventos-App/1.0",
-        },
-      });
-      if (!res.ok) return;
-      const rows = (await res.json()) as { lat: string; lon: string }[];
-      if (!rows[0]) {
+      const hit = await geocodeSearch(query, { biasCity: "Limoeiro do Norte, CE" });
+      if (!hit) {
         setSubmitError("Não encontramos esse endereço no mapa. Ajuste o pin manualmente.");
         return;
       }
-      const lat = Number(rows[0].lat);
-      const lng = Number(rows[0].lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
       setForm((prev) => ({
         ...prev,
-        latitude: lat,
-        longitude: lng,
+        latitude: hit.latitude,
+        longitude: hit.longitude,
         mapConfirmed: true,
       }));
+      setMapRecenter((k) => k + 1);
       setSubmitError(null);
     } catch {
       setSubmitError("Não foi possível buscar o endereço. Confirme o local tocando no mapa.");
@@ -2421,8 +2546,12 @@ function Publish({
     <div className="publish-page">
       <PageHero
         className="publish-hero"
-        title="Publique um evento"
-        text="É simples, rápido e ajuda mais pessoas a descobrirem o que acontece por perto."
+        title={isEdit ? "Editar evento" : "Publique um evento"}
+        text={
+          isEdit
+            ? "Atualize as informações e salve. A capa atual permanece se você não enviar outra."
+            : "É simples, rápido e ajuda mais pessoas a descobrirem o que acontece por perto."
+        }
       />
       <main className="publish-layout">
         <form className="publish-form" onSubmit={submit} noValidate>
@@ -2496,13 +2625,28 @@ function Publish({
                 </label>
                 {coverError && <p className="publish-cover-error">{coverError}</p>}
                 {coverPreview && (
-                  <button
-                    type="button"
-                    className="publish-cover-change"
-                    onClick={() => coverInputRef.current?.click()}
-                  >
-                    Trocar imagem
-                  </button>
+                  <div className="publish-cover-actions">
+                    <button
+                      type="button"
+                      className="publish-cover-change"
+                      onClick={() => coverInputRef.current?.click()}
+                    >
+                      Trocar imagem
+                    </button>
+                    <button
+                      type="button"
+                      className="publish-cover-change"
+                      onClick={() => {
+                        const source = coverSourceFile ?? coverFile;
+                        if (source) {
+                          setCoverCropFile(source);
+                          setCoverCropOpen(true);
+                        }
+                      }}
+                    >
+                      Ajustar enquadramento
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -2679,6 +2823,7 @@ function Publish({
                   <PublishLocationMap
                     latitude={form.latitude}
                     longitude={form.longitude}
+                    recenterKey={mapRecenter}
                     onChange={(lat, lng) =>
                       setForm((prev) => ({
                         ...prev,
@@ -2710,7 +2855,7 @@ function Publish({
           )}
           {step === 3 && (
             <div className="form-section">
-              <h2>Revise antes de publicar</h2>
+              <h2>{isEdit ? "Revise antes de salvar" : "Revise antes de publicar"}</h2>
               <p>Veja como seu evento aparecerá para as pessoas.</p>
               <div className="preview-event publish-preview">
                 {coverPreview ? (
@@ -2776,7 +2921,15 @@ function Publish({
               type="submit"
               disabled={submitting}
             >
-              {submitting ? "Enviando…" : step === 3 ? "Enviar" : "Continuar"}{" "}
+              {submitting
+                ? coverFile
+                  ? "Enviando foto e evento…"
+                  : "Enviando evento…"
+                : step === 3
+                  ? isEdit
+                    ? "Salvar alterações"
+                    : "Enviar"
+                  : "Continuar"}{" "}
               {!submitting && <Icon name="arrow" size={17} />}
             </button>
           </div>
@@ -2795,6 +2948,12 @@ function Publish({
           <p>Ao publicar, você concorda com as diretrizes da comunidade VIVA.</p>
         </aside>
       </main>
+      <CoverCropModal
+        open={coverCropOpen}
+        file={coverCropFile}
+        onClose={closeCoverCrop}
+        onConfirm={applyCroppedCover}
+      />
       {successOpen && (
         <div
           className="auth-overlay publish-sent-overlay"
@@ -2814,17 +2973,29 @@ function Publish({
             <span className="publish-sent-icon">
               <Icon name="check" size={28} />
             </span>
-            <h2 id="publish-sent-title">Evento enviado</h2>
+            <h2 id="publish-sent-title">{isEdit ? "Evento atualizado" : "Evento enviado"}</h2>
             <p>
-              Recebemos sua publicação. Ela ficará em <b>aprovação</b> antes de aparecer para todo
-              mundo — você já pode conferir como ficou na plataforma.
+              {isEdit ? (
+                <>As alterações foram salvas. Confira como o evento aparece na plataforma.</>
+              ) : (
+                <>
+                  Recebemos sua publicação. Ela ficará em <b>aprovação</b> antes de aparecer para todo
+                  mundo — você já pode conferir como ficou na plataforma.
+                </>
+              )}
             </p>
-            <button type="button" className="primary-button" onClick={() => closeSuccess("home")}>
-              Ver na home
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => closeSuccess(isEdit ? "dashboard" : "home")}
+            >
+              {isEdit ? "Voltar ao painel" : "Ver na home"}
             </button>
-            <button type="button" className="text-link" onClick={() => closeSuccess("again")}>
-              Publicar outro evento
-            </button>
+            {!isEdit && (
+              <button type="button" className="text-link" onClick={() => closeSuccess("again")}>
+                Publicar outro evento
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -2832,30 +3003,60 @@ function Publish({
   );
 }
 
+function truncateDashboardEventTitle(title: string, maxLen = 34) {
+  const t = title.trim();
+  if (t.length <= maxLen) return t;
+  return `${t.slice(0, maxLen - 1)}…`;
+}
+
+function dashboardEventStatusLabel(status: EventItem["status"] | undefined) {
+  return status === "pending_approval" ? "Aguardando aprovação" : "Publicado";
+}
+
+function dashboardEventStatusShort(status: EventItem["status"] | undefined) {
+  return status === "pending_approval" ? "Pendente" : "Publicado";
+}
+
 function Dashboard({
   go,
   user,
   open,
+  onEdit,
+  refreshKey,
+  onBannerActivated,
 }: {
   go: (p: Page) => void;
   user: ApiUser | null;
   open: (e: EventItem) => void;
+  onEdit: (e: EventItem) => void;
+  refreshKey: number;
+  onBannerActivated?: () => void;
 }) {
   const [tab, setTab] = useState("Visão geral");
   const [myEvents, setMyEvents] = useState<EventItem[]>([]);
+  const [myBannerBoosts, setMyBannerBoosts] = useState<HomeBannerBoost[]>([]);
+  const [promoteEvent, setPromoteEvent] = useState<EventItem | null>(null);
 
   useEffect(() => {
     if (!user) {
       setMyEvents([]);
+      setMyBannerBoosts([]);
       return;
     }
     void fetchMyEvents()
       .then(({ events: list }) => setMyEvents(list))
       .catch(() => setMyEvents([]));
-  }, [user]);
+    void fetchMyHomeBannerBoosts()
+      .then(({ boosts }) => setMyBannerBoosts(boosts))
+      .catch(() => setMyBannerBoosts([]));
+  }, [user, refreshKey]);
+
+  const eventOnBanner = (eventId: string) =>
+    myBannerBoosts.some((b) => b.kind === "event" && b.eventId === eventId);
 
   const publishedCount = myEvents.filter((e) => e.status === "published").length;
   const pendingCount = myEvents.filter((e) => e.status === "pending_approval").length;
+  const totalGoingCount = myEvents.reduce((sum, e) => sum + (e.goingCount ?? 0), 0);
   const displayName = user?.professionalProfile?.businessName ?? user?.name ?? "Organizador";
   const recentEvents = myEvents.length > 0 ? myEvents : [];
 
@@ -2867,8 +3068,9 @@ function Dashboard({
           <h1>Olá, {displayName.split(" ")[0]}</h1>
           <p>Acompanhe a presença do seu negócio no VIVA.</p>
         </div>
-        <button className="primary-button" onClick={() => go("publish")}>
-          <Icon name="plus" /> Criar evento
+        <button type="button" className="primary-button dashboard-create-btn" onClick={() => go("publish")}>
+          <Icon name="plus" className="dashboard-create-btn__icon" strokeWidth={2.25} />
+          <span className="dashboard-create-btn__label">Criar evento</span>
         </button>
       </div>
       <nav className="dashboard-tabs">
@@ -2887,7 +3089,12 @@ function Dashboard({
               label="Eventos publicados"
               delta={`${pendingCount} aguardando aprovação`}
             />
-            <Metric icon="user" value="1.284" label="Visualizações" delta="+18% no período" />
+            <Metric
+              icon="user"
+              value={String(totalGoingCount)}
+              label="Quero ir (seus eventos)"
+              delta="Confirmados na plataforma"
+            />
             <Metric icon="heart" value="146" label="Eventos salvos" delta="+12% no período" />
             <Metric icon="share" value="39" label="Compartilhamentos" delta="+8% no período" />
           </div>
@@ -2930,26 +3137,81 @@ function Dashboard({
               {recentEvents.length === 0 ? (
                 <p className="demo-note">Você ainda não publicou eventos. Crie o primeiro!</p>
               ) : (
-                recentEvents.slice(0, 5).map((e) => (
-                  <div key={e.id}>
-                    <EventImage image={e.image} imageUrl={e.imageUrl} />
-                    <span>
-                      <b>{e.title}</b>
-                      <small>
-                        {e.day} · {e.time}
-                      </small>
-                    </span>
-                    <em className={e.status === "pending_approval" ? "pending" : ""}>
-                      {e.status === "pending_approval" ? "Aguardando aprovação" : "Publicado"}
-                    </em>
-                    <span className="table-views">
-                      <Icon name="pin" size={15} /> {e.place}
-                    </span>
-                    <button type="button" aria-label="Ver evento" disabled>
-                      Editar
-                    </button>
-                  </div>
-                ))
+                recentEvents.slice(0, 5).map((e) => {
+                  const pending = e.status === "pending_approval";
+                  const statusClass = `event-table-status${pending ? " pending" : ""}`;
+                  return (
+                    <div className="event-table-row" key={e.id}>
+                      <div className="event-table-thumb">
+                        <EventImage image={e.image} imageUrl={e.imageUrl} />
+                        <em
+                          className={`${statusClass} event-table-status-overlay`}
+                          title={dashboardEventStatusLabel(e.status)}
+                        >
+                          <span className="event-table-status-short">
+                            {dashboardEventStatusShort(e.status)}
+                          </span>
+                          <span className="event-table-status-full">
+                            {dashboardEventStatusLabel(e.status)}
+                          </span>
+                        </em>
+                      </div>
+                      <span className="event-table-title">
+                        <span className="event-table-title-row">
+                          <b className="event-table-title-text" title={e.title}>
+                            {truncateDashboardEventTitle(e.title)}
+                          </b>
+                          <span className="event-table-actions">
+                            <button
+                              type="button"
+                              className="event-table-icon-btn"
+                              aria-label="Editar evento"
+                              onClick={() => onEdit(e)}
+                            >
+                              <Icon name="pen" size={16} strokeWidth={2} />
+                            </button>
+                            {eventOnBanner(e.id) ? (
+                              <span
+                                className="event-table-icon-btn event-table-icon-btn--live"
+                                title="No banner da Home"
+                              >
+                                <Icon name="sparkles" size={16} strokeWidth={2} />
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="event-table-icon-btn"
+                                aria-label="Destaque no banner"
+                                onClick={() => setPromoteEvent(e)}
+                              >
+                                <Icon name="sparkles" size={16} strokeWidth={2} />
+                              </button>
+                            )}
+                          </span>
+                        </span>
+                        <small>
+                          {e.day} · {e.time}
+                          {e.status === "published" ? (
+                            <>
+                              {" "}
+                              ·{" "}
+                              <span className="event-table-going-count">
+                                {e.goingCount ?? 0}{" "}
+                                {(e.goingCount ?? 0) === 1 ? "quero ir" : "querem ir"}
+                              </span>
+                            </>
+                          ) : null}
+                        </small>
+                      </span>
+                      <em className={`${statusClass} event-table-status-inline`}>
+                        {dashboardEventStatusLabel(e.status)}
+                      </em>
+                      <span className="table-views" title={e.place}>
+                        <Icon name="pin" size={15} aria-hidden /> {e.place}
+                      </span>
+                    </div>
+                  );
+                })
               )}
             </div>
           </section>
@@ -2965,15 +3227,38 @@ function Dashboard({
           {myEvents.length === 0 ? (
             <p className="demo-note">Nenhum evento enviado ainda.</p>
           ) : (
-            <div className="events-grid">
+            <ul className="dashboard-event-manage-list">
               {myEvents.map((e) => (
-                <EventCard
-                  key={e.id}
-                  event={e}
-                  onOpen={() => open(e)}
-                />
+                <li key={e.id}>
+                  <EventCard event={e} onOpen={() => open(e)} />
+                  {e.status === "published" && (
+                    <p className="dashboard-event-going-stat">
+                      <Icon name="user" size={15} aria-hidden />
+                      <strong>{e.goingCount ?? 0}</strong>{" "}
+                      {(e.goingCount ?? 0) === 1
+                        ? "pessoa marcou quero ir"
+                        : "pessoas marcaram quero ir"}
+                    </p>
+                  )}
+                  <div className="dashboard-event-manage-actions">
+                    <button type="button" className="outline-button" onClick={() => onEdit(e)}>
+                      Editar
+                    </button>
+                    {eventOnBanner(e.id) ? (
+                      <span className="event-table-banner-live">No banner da Home</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={() => setPromoteEvent(e)}
+                      >
+                        Destaque no banner
+                      </button>
+                    )}
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </section>
       ) : (
@@ -2989,6 +3274,15 @@ function Dashboard({
           </button>
         </div>
       )}
+      <EventBannerPromoteModal
+        open={Boolean(promoteEvent)}
+        event={promoteEvent}
+        onClose={() => setPromoteEvent(null)}
+        onActivated={(boost) => {
+          setMyBannerBoosts((prev) => [boost, ...prev.filter((b) => b.id !== boost.id)]);
+          onBannerActivated?.();
+        }}
+      />
     </main>
   );
 }
@@ -3112,19 +3406,28 @@ function Profile({
   go,
   user,
   onSave,
+  onSetAvatar,
+  onRemoveAvatar,
   onLogout,
 }: {
   go: (p: Page) => void;
   user: ApiUser;
   onSave: (data: { name: string; city: string }) => Promise<void>;
+  onSetAvatar: (file: File) => Promise<void>;
+  onRemoveAvatar: () => Promise<void>;
   onLogout: () => void;
 }) {
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [name, setName] = useState(user.name);
   const [city, setCity] = useState(user.city);
   const [notifications, setNotifications] = useState(
-    () => localStorage.getItem("viva_notifications") !== "off",
+    () => localStorage.getItem(NOTIFICATIONS_PREF_KEY) !== "off",
   );
+  const [notifyHint, setNotifyHint] = useState<string | null>(null);
   const initials = user.name
     .split(" ")
     .filter(Boolean)
@@ -3142,47 +3445,178 @@ function Profile({
     setEditing(false);
   };
 
-  const toggleNotifications = () => {
+  const toggleNotifications = async () => {
     const next = !notifications;
-    setNotifications(next);
-    localStorage.setItem("viva_notifications", next ? "on" : "off");
+    setNotifyHint(null);
+    if (next) {
+      setNotificationsPreference(true);
+      const ensured = await ensureNotificationsForUser({ requirePreference: true });
+      if (!ensured.ok) {
+        setNotificationsPreference(false);
+        setNotifyHint(
+          ensureNotificationsPreferenceMessage(ensured) ??
+            "Não foi possível ativar notificações neste dispositivo.",
+        );
+        return;
+      }
+      setNotifications(true);
+      return;
+    }
+    await removePushSubscriptionFromServer();
+    setNotificationsPreference(false);
+    setNotifications(false);
+  };
+
+  const onPickAvatar = async (file: File | undefined) => {
+    if (!file) return;
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      await onSetAvatar(file);
+      setAvatarMenuOpen(false);
+      setAvatarError(null);
+    } catch (e) {
+      setAvatarError(e instanceof Error ? e.message : "Não foi possível enviar a foto");
+      setAvatarMenuOpen(true);
+    } finally {
+      setAvatarBusy(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  };
+
+  const removePhoto = async () => {
+    setAvatarError(null);
+    setAvatarBusy(true);
+    try {
+      await onRemoveAvatar();
+      setAvatarMenuOpen(false);
+    } catch (e) {
+      setAvatarError(e instanceof Error ? e.message : "Não foi possível remover a foto");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const openAvatarFilePicker = () => {
+    setAvatarError(null);
+    setAvatarMenuOpen(false);
+    avatarInputRef.current?.click();
   };
 
   return (
     <main className="shell profile-page">
       <section className="user-card">
-        <div className="user-cover" />
-        <div className="user-avatar">{initials || "VI"}</div>
+        <div className="user-avatar-wrap">
+          {user.avatarUrl ? (
+            <img src={user.avatarUrl} alt="" className="user-avatar user-avatar--photo" />
+          ) : (
+            <div className="user-avatar">{initials || "VI"}</div>
+          )}
+          <button
+            type="button"
+            className="user-avatar-change"
+            disabled={avatarBusy}
+            aria-label="Editar foto do perfil"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAvatarError(null);
+              setAvatarMenuOpen(true);
+            }}
+          >
+            <Icon name="pen" size={11} strokeWidth={2} />
+          </button>
+          <input
+            ref={avatarInputRef}
+            type="file"
+            className="visually-hidden"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif"
+            onChange={(e) => void onPickAvatar(e.target.files?.[0])}
+          />
+        </div>
+        {avatarMenuOpen && (
+          <div
+            className="profile-avatar-overlay"
+            role="presentation"
+            onClick={() => !avatarBusy && setAvatarMenuOpen(false)}
+          >
+            <div
+              className="profile-avatar-menu"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="profile-avatar-menu-title"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="profile-avatar-menu-close"
+                aria-label="Fechar"
+                disabled={avatarBusy}
+                onClick={() => setAvatarMenuOpen(false)}
+              >
+                <Icon name="close" size={16} />
+              </button>
+              <h3 id="profile-avatar-menu-title">Foto do perfil</h3>
+              <button
+                type="button"
+                className="profile-avatar-menu-action"
+                disabled={avatarBusy}
+                onClick={openAvatarFilePicker}
+              >
+                <Icon name="upload" size={18} />
+                {user.avatarUrl ? "Alterar foto" : "Adicionar foto"}
+              </button>
+              {user.avatarUrl && (
+                <button
+                  type="button"
+                  className="profile-avatar-menu-action profile-avatar-menu-action--danger"
+                  disabled={avatarBusy}
+                  onClick={() => void removePhoto()}
+                >
+                  <Icon name="close" size={18} />
+                  Remover foto
+                </button>
+              )}
+              {avatarError && (
+                <p className="profile-avatar-menu-error" role="alert">
+                  {avatarError}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
         <button
-          className="outline-button"
+          type="button"
+          className="outline-button user-card-edit"
           onClick={() => (editing ? void save() : setEditing(true))}
         >
           {editing ? "Salvar alterações" : "Editar perfil"}
         </button>
-        {editing ? (
-          <>
-            <input
-              className="profile-edit-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Seu nome"
-            />
-            <input
-              className="profile-edit-city"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="Sua cidade"
-            />
-          </>
-        ) : (
-          <>
-            <h1>{user.name}</h1>
-            <p>{user.email}</p>
-            <span>
-              <Icon name="pin" size={15} /> {user.city}
-            </span>
-          </>
-        )}
+        <div className="user-card-identity">
+          {editing ? (
+            <>
+              <input
+                className="profile-edit-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Seu nome"
+              />
+              <input
+                className="profile-edit-city"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Sua cidade"
+              />
+            </>
+          ) : (
+            <>
+              <h1>{user.name}</h1>
+              <p>{user.email}</p>
+              <span>
+                <Icon name="pin" size={15} /> {user.city}
+              </span>
+            </>
+          )}
+        </div>
       </section>
       <div className="profile-layout profile-layout-simple">
         <section className="settings-card">
@@ -3196,11 +3630,16 @@ function Profile({
                 <span className="settings-muted">{user.email}</span>
               </div>
             </div>
-            <button type="button" className="settings-row" onClick={toggleNotifications}>
+            <button type="button" className="settings-row" onClick={() => void toggleNotifications()}>
               <Icon name="bell" />
               <div>
                 <small>Notificações</small>
                 <span>{notifications ? "Ativadas" : "Desativadas"}</span>
+                {notifyHint && (
+                  <span className="settings-muted" style={{ display: "block", marginTop: 4 }}>
+                    {notifyHint}
+                  </span>
+                )}
               </div>
               <span className={`settings-toggle ${notifications ? "on" : ""}`} aria-hidden />
             </button>
@@ -3250,7 +3689,6 @@ function Footer({ go }: { go: (p: Page) => void }) {
           <button onClick={() => go("explore")}>Explorar eventos</button>
           <button onClick={() => go("agenda")}>Minha agenda</button>
           <button onClick={() => go("public")}>Agenda Pública</button>
-          <button onClick={() => go("organizers")}>Organizadores</button>
         </div>
         <div>
           <b>Para organizadores</b>
@@ -3277,16 +3715,33 @@ function Footer({ go }: { go: (p: Page) => void }) {
 export default function App() {
   const auth = useAuth();
   const { events, loading: eventsLoading, error: eventsError, reload: reloadEvents } = useEvents();
+  const { establishments, loading: establishmentsCatalogLoading, error: establishmentsError, reload: reloadEstablishments } =
+    useEstablishments();
   const savedState = useSavedEvents(auth.role);
+  useReminderNotifications(auth.role, savedState.savedItems);
+
+  useEffect(() => {
+    if (auth.role === "visitor") return;
+    if (!notificationsPreferenceOn() || getNotificationPermission() !== "granted") return;
+    void syncPushSubscriptionWithServer().catch(() => {});
+  }, [auth.role]);
+
   const [page, setPage] = useState<Page>("welcome");
   const [authOpen, setAuthOpen] = useState(false);
   const [pendingPage, setPendingPage] = useState<Page | null>(null);
   const [pendingSave, setPendingSave] = useState<string | null>(null);
   const [pendingReminder, setPendingReminder] = useState(false);
+  const [pendingGoing, setPendingGoing] = useState<string | null>(null);
   const [creatorId, setCreatorId] = useState<string | null>(null);
   const [selected, setSelected] = useState<EventItem | null>(null);
   const [previous, setPrevious] = useState<Page>("home");
   const [query, setQuery] = useState("");
+  const { matches: matchedEstablishments, loading: establishmentsSearchLoading } =
+    useEstablishmentSearch(query, establishments, establishmentsCatalogLoading);
+  const establishmentsLoading = establishmentsCatalogLoading || establishmentsSearchLoading;
+  const homeBoostsState = useHomeBoosts();
+  const [publishEditEvent, setPublishEditEvent] = useState<EventItem | null>(null);
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -3308,6 +3763,12 @@ export default function App() {
       setPendingPage(p);
       setAuthOpen(true);
       return;
+    }
+    if (p === "home") {
+      setQuery("");
+    }
+    if (page === "publish" && p !== "publish") {
+      setPublishEditEvent(null);
     }
     setPage(p);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3331,37 +3792,75 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const toggleFavorite = async (id: string) => {
+  const toggleFavorite = async (id: string): Promise<boolean> => {
     if (auth.role === "visitor") {
       setPendingSave(id);
       setPendingReminder(false);
       setAuthOpen(true);
-      return;
+      return false;
     }
     await savedState.toggleFavorite(id);
+    return true;
   };
 
-  const toggleReminder = async (id: string) => {
+  const toggleReminder = async (id: string): Promise<boolean> => {
     if (auth.role === "visitor") {
       setPendingSave(id);
       setPendingReminder(true);
       setAuthOpen(true);
-      return;
+      return false;
+    }
+    const enabling = !savedState.hasReminder(id);
+    if (enabling) {
+      const ensured = await ensureNotificationsForUser({ requirePreference: false });
+      if (!ensured.ok) {
+        throw new Error(
+          ensureNotificationsPreferenceMessage(ensured) ??
+            "Permita notificações no celular para usar lembretes.",
+        );
+      }
+      setNotificationsPreference(true);
     }
     await savedState.toggleReminder(id);
+    return true;
   };
 
   const afterAuth = async () => {
     await savedState.reload();
     if (pendingSave) {
       try {
-        await saveEvent(pendingSave, pendingReminder ? { reminderEnabled: true } : undefined);
+        if (pendingReminder) {
+          const ensured = await ensureNotificationsForUser({ requirePreference: false });
+          if (ensured.ok) {
+            setNotificationsPreference(true);
+            await saveEvent(pendingSave, { reminderEnabled: true });
+          }
+        } else {
+          await saveEvent(pendingSave);
+        }
         await savedState.reload();
       } catch {
         /* ignore */
       }
       setPendingSave(null);
       setPendingReminder(false);
+    }
+    if (pendingGoing) {
+      try {
+        const goingState = await markEventGoing(pendingGoing);
+        window.dispatchEvent(
+          new CustomEvent(GOING_CHANGED_EVENT, {
+            detail: {
+              eventId: pendingGoing,
+              count: goingState.count,
+              going: goingState.going,
+            },
+          }),
+        );
+      } catch {
+        /* ignore */
+      }
+      setPendingGoing(null);
     }
     if (pendingPage) {
       setPage(pendingPage);
@@ -3380,29 +3879,58 @@ export default function App() {
     await afterAuth();
   };
 
+  const handleGoogleLogin = async (credential: string) => {
+    await auth.loginGoogle(credential);
+    await afterAuth();
+  };
+
   return (
     <div className="app">
       {page !== "welcome" && (
-        <Header page={page} go={go} query={query} setQuery={setQuery} role={auth.role} />
+        <Header
+          page={page}
+          go={go}
+          query={query}
+          setQuery={setQuery}
+          role={auth.role}
+          avatarUrl={auth.user?.avatarUrl}
+        />
       )}
       {eventsError && (
         <ApiBanner message={eventsError} onRetry={() => void reloadEvents()} />
       )}
+      {establishmentsError && (
+        <ApiBanner message={establishmentsError} onRetry={() => void reloadEstablishments()} />
+      )}
       {page === "welcome" && <HeroScreen onExplore={() => go("home")} />}
       {page === "home" && (
-        <Home events={events} go={go} open={open} query={query} setQuery={setQuery} />
+        <Home
+          events={events}
+          homeBoosts={homeBoostsState.boosts}
+          matchedEstablishments={matchedEstablishments}
+          establishmentsLoading={establishmentsLoading}
+          go={go}
+          open={open}
+          onOpenEstablishment={openCreator}
+          onOpenBoostCreator={openCreator}
+          query={query}
+          setQuery={setQuery}
+        />
       )}
       {page === "explore" && (
         <Explore
           events={events}
+          matchedEstablishments={matchedEstablishments}
+          establishmentsLoading={establishmentsLoading}
           open={open}
+          onOpenEstablishment={openCreator}
           query={query}
           setQuery={setQuery}
           eventsLoading={eventsLoading}
         />
       )}
       {page === "agenda" && (
-        <MyAgenda events={events} open={open} go={go} loading={eventsLoading} />
+        <MyAgenda events={events} open={open} go={go} loading={eventsLoading} role={auth.role} />
       )}
       {page === "public" && <PublicAgenda events={events} open={open} />}
       {page === "details" && (
@@ -3414,12 +3942,20 @@ export default function App() {
           reminder={selected ? savedState.hasReminder(selected.id) : false}
           remindAt={selected ? savedState.getRemindAt(selected.id) : null}
           onToggleFavorite={async () => {
-            if (selected) await toggleFavorite(selected.id);
+            if (!selected) return false;
+            return toggleFavorite(selected.id);
           }}
           onToggleReminder={async () => {
-            if (selected) await toggleReminder(selected.id);
+            if (!selected) return false;
+            return toggleReminder(selected.id);
           }}
           onOpenCreator={openCreator}
+          onNeedAuthForGoing={() => {
+            if (selected) {
+              setPendingGoing(selected.id);
+              setAuthOpen(true);
+            }
+          }}
           open={open}
         />
       )}
@@ -3428,13 +3964,38 @@ export default function App() {
           creatorId={creatorId}
           back={() => go(previous)}
           open={open}
+          viewerUserId={auth.user?.id}
+          viewerRole={auth.role}
+          onBoostActivated={() => void homeBoostsState.reload()}
         />
       )}
-      {page === "organizers" && <Organizers go={go} events={events} />}
       {page === "publish" && (
-        <Publish go={go} onPublished={() => void reloadEvents()} />
+        <Publish
+          go={go}
+          editEvent={publishEditEvent}
+          onEditDone={() => setPublishEditEvent(null)}
+          onPublished={() => {
+            void reloadEvents();
+            setDashboardRefreshKey((k) => k + 1);
+          }}
+        />
       )}
-      {page === "dashboard" && <Dashboard go={go} user={auth.user} open={open} />}
+      {page === "dashboard" && (
+        <Dashboard
+          go={go}
+          user={auth.user}
+          open={open}
+          refreshKey={dashboardRefreshKey}
+          onEdit={(e) => {
+            setPublishEditEvent(e);
+            go("publish");
+          }}
+          onBannerActivated={() => {
+            void homeBoostsState.reload();
+            setDashboardRefreshKey((k) => k + 1);
+          }}
+        />
+      )}
       {page === "plans" && <Plans />}
       {page === "profile" && auth.user && (
         <Profile
@@ -3443,6 +4004,12 @@ export default function App() {
           onSave={async (data) => {
             await auth.updateProfile(data);
             void reloadEvents();
+          }}
+          onSetAvatar={async (file) => {
+            await auth.setAvatar(file);
+          }}
+          onRemoveAvatar={async () => {
+            await auth.removeAvatar();
           }}
           onLogout={() => {
             auth.logout();
@@ -3462,6 +4029,7 @@ export default function App() {
           }}
           onLogin={handleLogin}
           onRegister={handleRegister}
+          onGoogleLogin={handleGoogleLogin}
         />
       )}
     </div>

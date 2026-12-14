@@ -1,3 +1,4 @@
+import type { EstablishmentListItem } from "../types/establishment";
 import type { EventItem } from "../types/event";
 
 export function normalizeSearchText(value: string) {
@@ -20,6 +21,15 @@ export function eventMatchesQuery(event: EventItem, query: string) {
       event.description,
       event.price,
     ].join(" "),
+  );
+  return haystack.includes(term);
+}
+
+export function establishmentMatchesQuery(item: EstablishmentListItem, query: string) {
+  const term = normalizeSearchText(query.trim());
+  if (!term) return true;
+  const haystack = normalizeSearchText(
+    [item.displayName, item.name, item.category, item.city, item.address].join(" "),
   );
   return haystack.includes(term);
 }

@@ -18,21 +18,52 @@ enum EventStatus {
   rejected
 }
 
+enum HomeBoostStatus {
+  pending
+  paid
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   email        String   @unique
-  passwordHash String   @map("password_hash")
+  passwordHash String?  @map("password_hash")
   name         String
   role         UserRole @default(user)
   city         String   @default("Limoeiro do Norte — CE")
   preferences  Json     @default("[]")
+  avatarPath   String?  @map("avatar_path")
   createdAt    DateTime @default(now()) @map("created_at")
 
   professionalProfile ProfessionalProfile?
   events              Event[]
   savedEvents         SavedEvent[]
+  homeBannerBoosts    HomeBannerBoost[]
+  pushSubscriptions   PushSubscription[]
+  eventGoings         EventGoing[]
 
   @@map("users")
+}
+
+model HomeBannerBoost {
+  id         String          @id @default(uuid()) @db.Uuid
+  creatorId  String          @map("creator_id") @db.Uuid
+  eventId    String?         @map("event_id") @db.Uuid
+  days       Int
+  priceCents Int             @map("price_cents")
+  priceLabel String          @map("price_label")
+  bannerPath String?         @map("banner_path")
+  status     HomeBoostStatus @default(paid)
+  isActive   Boolean         @default(true) @map("is_active")
+  startsAt   DateTime        @map("starts_at")
+  endsAt     DateTime        @map("ends_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  creator User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  event   Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([status, isActive, endsAt])
+  @@index([eventId])
+  @@map("home_banner_boosts")
 }
 
 model ProfessionalProfile {
@@ -74,8 +105,10 @@ model Event {
   externalLink  String?     @map("external_link")
   createdAt     DateTime    @default(now()) @map("created_at")
 
-  creator     User         @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  savedEvents SavedEvent[]
+  creator          User              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  savedEvents      SavedEvent[]
+  homeBannerBoosts HomeBannerBoost[]
+  goings           EventGoing[]
 
   @@index([status])
   @@index([category])
@@ -83,15 +116,44 @@ model Event {
 }
 
 model SavedEvent {
-  userId            String    @map("user_id") @db.Uuid
-  eventId           String    @map("event_id") @db.Uuid
-  reminderEnabled   Boolean   @default(false) @map("reminder_enabled")
-  remindAt          DateTime? @map("remind_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
+  userId              String    @map("user_id") @db.Uuid
+  eventId             String    @map("event_id") @db.Uuid
+  reminderEnabled     Boolean   @default(false) @map("reminder_enabled")
+  remindAt            DateTime? @map("remind_at")
+  reminderNotifiedAt  DateTime? @map("reminder_notified_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@id([userId, eventId])
+  @@index([reminderEnabled, remindAt, reminderNotifiedAt])
   @@map("saved_events")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model EventGoing {
+  userId    String   @map("user_id") @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventId])
+  @@index([eventId])
+  @@map("event_goings")
 }

@@ -1,0 +1,187 @@
+{
+  "cidade": "Limoeiro do Norte",
+  "estado": "CE",
+  "pais": "Brasil",
+  "estabelecimentos": [
+    {
+      "id": 1,
+      "nome": "Prefeitura Municipal de Limoeiro do Norte",
+      "categoria": "orgao_publico",
+      "endereco": "Rua Coronel Antônio Joaquim, 2121, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 2142-0880",
+      "google_place_id": "ChIJw5GQHQTRuwcRS2OJiKS0FTs",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Prefeitura+Municipal+Limoeiro+do+Norte"
+    },
+    {
+      "id": 2,
+      "nome": "Centro Vocacional e Tecnológico (CVT)",
+      "categoria": "educacao",
+      "endereco": "Rua Cônego Bessa, 2381, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": null,
+      "google_place_id": "ChIJ47i-marRuwcRb0KYRPsfAYs",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=CVT+Limoeiro+do+Norte"
+    },
+    {
+      "id": 3,
+      "nome": "Câmara Municipal de Limoeiro do Norte",
+      "categoria": "orgao_publico",
+      "endereco": "Rua Coronel Malveira, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 3423-4140",
+      "google_place_id": "ChIJ96F49gbRuwcRib99liyydak",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Camara+Municipal+Limoeiro+do+Norte"
+    },
+    {
+      "id": 4,
+      "nome": "IFCE - Campus Limoeiro do Norte",
+      "categoria": "educacao",
+      "endereco": "Rua Estevão Remígio de Freitas, 1145, Monsenhor Otávio, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 85 3401-2290",
+      "google_place_id": "ChIJ6aPhnw_RuwcRmzjaWcP5epI",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=IFCE+Campus+Limoeiro+do+Norte"
+    },
+    {
+      "id": 5,
+      "nome": "FAFIDAM - UECE",
+      "categoria": "educacao",
+      "endereco": "Avenida Dom Aureliano Matos, 2058, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 3423-6962",
+      "google_place_id": "ChIJfzzrTwHRuwcRNH4Y1kxdBY4",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=FAFIDAM+UECE+Limoeiro+do+Norte"
+    },
+    {
+      "id": 6,
+      "nome": "Secretaria Municipal de Assistência Social (SEMAS)",
+      "categoria": "orgao_publico",
+      "endereco": "Rua Coronel Sindulfo Chaves, 489-587, João XXIII, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 2142-0642",
+      "google_place_id": "ChIJFXZPTAfRuwcReRRZKVuQ3mk",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=SEMAS+Limoeiro+do+Norte"
+    },
+    {
+      "id": 7,
+      "nome": "Fornazzo Pizzaria",
+      "categoria": "restaurante",
+      "endereco": "Rodovia Custódio Saraiva de Menezes, Rua José Brito Nogueira, 1815, Limoeiro do Norte - CE, 62934-239",
+      "telefone": "+55 88 99719-4911",
+      "google_place_id": "ChIJy7nuoK7RuwcR7EMI1ZTGPhY",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Fornazzo+Pizzaria+Limoeiro+do+Norte"
+    },
+    {
+      "id": 8,
+      "nome": "Delícias do Trigo",
+      "categoria": "padaria",
+      "endereco": "Rua Inácio Mendes, 2179, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99634-3252",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Delicias+do+Trigo+Limoeiro+do+Norte"
+    },
+    {
+      "id": 9,
+      "nome": "Butiquim Twenty 09",
+      "categoria": "bar",
+      "endereco": "Rua Olímpio Cândido, 2009, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99621-4282",
+      "google_place_id": "ChIJl4QfdLLRuwcRkL2kigrWMDQ",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Butiquim+Twenty+09+Limoeiro+do+Norte"
+    },
+    {
+      "id": 10,
+      "nome": "Hotel e Pousada Bezerra",
+      "categoria": "hotel",
+      "endereco": "Rua Manfredo de Oliveira, 746, Santa Luzia, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 3423-5361",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Hotel+Bezerra+Limoeiro+do+Norte"
+    },
+    {
+      "id": 11,
+      "nome": "Murano Center Hotel",
+      "categoria": "hotel",
+      "endereco": "Rua Coronel Sindulfo Chaves, 1567, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99223-6035",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Murano+Center+Hotel+Limoeiro+do+Norte"
+    },
+    {
+      "id": 12,
+      "nome": "Supermercado Pinheiro",
+      "categoria": "supermercado",
+      "endereco": "Rua Erbas Cavalcante Pinheiro, 50, Socorro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 85 99274-9714",
+      "google_place_id": "ChIJHRP4JE3QuwcRhw-U9rdJZhI",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Supermercado+Pinheiro+Limoeiro+do+Norte"
+    },
+    {
+      "id": 13,
+      "nome": "Posto Petrobras",
+      "categoria": "posto_combustivel",
+      "endereco": "Avenida Coronel Francisco Remígio, 455, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99362-7133",
+      "google_place_id": "ChIJ2xOOq2_RuwcRoO1UetGonMU",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Posto+Petrobras+Limoeiro+do+Norte"
+    },
+    {
+      "id": 14,
+      "nome": "Supermercados Queiroz",
+      "categoria": "supermercado",
+      "endereco": "Rua Sabino Roberto de Freitas, 3043, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 3423-4507",
+      "google_place_id": "ChIJrWkCPRrRuwcReE3jhwJ82xU",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Supermercados+Queiroz+Limoeiro+do+Norte"
+    },
+    {
+      "id": 15,
+      "nome": "NOSSO Atacarejo",
+      "categoria": "supermercado",
+      "endereco": "Avenida Dom Aureliano Matos, 1752, Limoeirinho, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 2142-1000",
+      "google_place_id": "ChIJgx4S23LRuwcRNdTLzjLOwhA",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Nosso+Atacarejo+Limoeiro+do+Norte"
+    },
+    {
+      "id": 16,
+      "nome": "Zitrone Gastrobar",
+      "categoria": "bar_restaurante",
+      "endereco": "Rua Coronel Clóvis Alexandrino, 1885, João XXIII, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99806-8178",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Zitrone+Gastrobar+Limoeiro+do+Norte"
+    },
+    {
+      "id": 17,
+      "nome": "Panko Burger",
+      "categoria": "restaurante",
+      "endereco": "Rua Camilo Brasiliense, 622, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99730-6022",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Panko+Burger+Limoeiro+do+Norte"
+    },
+    {
+      "id": 18,
+      "nome": "Alrak Pizzaria e Restaurante",
+      "categoria": "restaurante",
+      "endereco": "Rua Luiz Vicente Ferreira Lima, 443, Popular, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99752-6848",
+      "google_place_id": "ChIJGez1DKrRuwcRC-0yQdAwBhQ",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Alrak+Pizzaria+Limoeiro+do+Norte"
+    },
+    {
+      "id": 19,
+      "nome": "Kaira Cafeteria",
+      "categoria": "cafeteria",
+      "endereco": "Praça do Seminário, 372, Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": "+55 88 99710-6666",
+      "google_place_id": null,
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Kaira+Cafeteria+Limoeiro+do+Norte"
+    },
+    {
+      "id": 20,
+      "nome": "Pizzaria e Lanchonete Bem-te-vi",
+      "categoria": "restaurante",
+      "endereco": "Centro, Limoeiro do Norte - CE, 62930-000",
+      "telefone": null,
+      "google_place_id": "ChIJd6QXsgDRuwcR3LnwZwPvsjM",
+      "google_maps_url": "https://www.google.com/maps/search/?api=1&query=Pizzaria+Bem-te-vi+Limoeiro+do+Norte"
+    }
+  ]
+}

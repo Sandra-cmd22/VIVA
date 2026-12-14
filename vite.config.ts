@@ -29,14 +29,18 @@ export default defineConfig(({ mode }) => {
       figmaMakeKitPlugin({ storiesGlob: "/src/**/*.stories.{ts,tsx,js,jsx}" }),
       figmaLinkedPackageSourcemaps(),
       VitePWA({
+        disable: mode === "development",
         registerType: "autoUpdate",
-        includeAssets: ["favicon.png"],
+        devOptions: {
+          enabled: false,
+        },
+        includeAssets: ["favicon.png", "sw-notifications.js"],
         manifest: {
           name: "VIVA — Eventos em Limoeiro",
           short_name: "VIVA",
           description:
             "Descubra eventos locais, salve favoritos com lembrete e publique experiências na sua cidade.",
-          theme_color: "#ff1b62",
+          theme_color: "#0f766e",
           background_color: "#ffffff",
           display: "standalone",
           lang: "pt-BR",
@@ -56,13 +60,32 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          importScripts: ["/sw-notifications.js"],
           navigateFallback: "/index.html",
           globPatterns: ["**/*.{js,css,html,ico,svg,woff2}", "**/favicon.png"],
-          globIgnores: ["**/viva-events-collage.png", "**/viva-welcome-background.png"],
+          globIgnores: [
+            "**/viva-events-collage.png",
+            "**/viva-welcome-background.png",
+            "**/limoeiro-hero.jpg",
+            "**/city-hero-night.jpg",
+          ],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
+              urlPattern: ({ url, request }) =>
+                url.pathname.startsWith("/api/") && request.method !== "GET",
+              handler: "NetworkOnly",
+            },
+            {
+              urlPattern: ({ url, request }) =>
+                request.method === "GET" &&
+                (url.pathname.startsWith("/api/me/") ||
+                  /\/api\/events\/[^/]+\/going$/.test(url.pathname)),
+              handler: "NetworkOnly",
+            },
+            {
+              urlPattern: ({ url, request }) =>
+                url.pathname.startsWith("/api/") && request.method === "GET",
               handler: "NetworkFirst",
               options: {
                 cacheName: "viva-api",
@@ -426,25 +449,6 @@ if (import.meta.hot && typeof servedAt === 'number') {
   }
 }
 `;
-    },
-    transformIndexHtml: {
-      // Run before Vite's own HTML transform so it serves the inline module.
-      order: "pre",
-      handler() {
-        return [
-          {
-            tag: "script",
-            children: `window[${JSON.stringify(servedAtGlobal)}] = ${Date.now()}`,
-            injectTo: "head-prepend",
-          },
-          {
-            tag: "script",
-            attrs: { type: "module" },
-            children: `import ${JSON.stringify(moduleId)}`,
-            injectTo: "head",
-          },
-        ];
-      },
     },
   };
 }

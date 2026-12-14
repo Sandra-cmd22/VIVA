@@ -8,6 +8,9 @@ import {
 import type { UserRole } from "../types/user";
 
 export function useSavedEvents(role: UserRole) {
+  const [savedItems, setSavedItems] = useState<Awaited<ReturnType<typeof fetchSavedEvents>>["items"]>(
+    [],
+  );
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [reminders, setReminders] = useState<Record<string, { enabled: boolean; remindAt: string | null }>>(
     {},
@@ -15,6 +18,7 @@ export function useSavedEvents(role: UserRole) {
 
   const applyItems = useCallback(
     (items: Awaited<ReturnType<typeof fetchSavedEvents>>["items"]) => {
+      setSavedItems(items);
       setSavedIds(items.map((item) => item.event.id));
       const next: Record<string, { enabled: boolean; remindAt: string | null }> = {};
       for (const item of items) {
@@ -30,6 +34,7 @@ export function useSavedEvents(role: UserRole) {
 
   const reload = useCallback(async () => {
     if (role === "visitor") {
+      setSavedItems([]);
       setSavedIds([]);
       setReminders({});
       return;
@@ -38,6 +43,7 @@ export function useSavedEvents(role: UserRole) {
       const { items } = await fetchSavedEvents();
       applyItems(items);
     } catch {
+      setSavedItems([]);
       setSavedIds([]);
       setReminders({});
     }
@@ -77,5 +83,13 @@ export function useSavedEvents(role: UserRole) {
 
   const getRemindAt = useCallback((id: string) => reminders[id]?.remindAt ?? null, [reminders]);
 
-  return { savedIds, reload, toggleFavorite, toggleReminder, hasReminder, getRemindAt };
+  return {
+    savedItems,
+    savedIds,
+    reload,
+    toggleFavorite,
+    toggleReminder,
+    hasReminder,
+    getRemindAt,
+  };
 }

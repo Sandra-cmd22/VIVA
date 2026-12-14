@@ -2,32 +2,40 @@ import L from "leaflet";
 import { useEffect, useRef } from "react";
 
 import "leaflet/dist/leaflet.css";
-
-const CITY_CENTER: L.LatLngExpression = [-5.1478, -38.0976];
+export { PUBLISH_MAP_DEFAULT } from "../lib/mapConstants";
+import { MapSearchBar } from "./MapSearchBar";
 
 export function PublishLocationMap({
   latitude,
   longitude,
   onChange,
+  recenterKey = 0,
 }: {
   latitude: number;
   longitude: number;
   onChange: (lat: number, lng: number) => void;
+  recenterKey?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
   const onChangeRef = useRef(onChange);
+  const coordsRef = useRef({ latitude, longitude });
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  coordsRef.current = { latitude, longitude };
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
       scrollWheelZoom: true,
+      dragging: true,
+      touchZoom: true,
+      doubleClickZoom: true,
       zoomControl: true,
     }).setView([latitude, longitude], 15);
 
@@ -62,7 +70,13 @@ export function PublishLocationMap({
     mapRef.current = map;
     markerRef.current = pin;
 
+    const resize = () => map.invalidateSize();
+    const t1 = window.setTimeout(resize, 50);
+    const t2 = window.setTimeout(resize, 350);
+
     return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
@@ -71,28 +85,38 @@ export function PublishLocationMap({
 
   useEffect(() => {
     const pin = markerRef.current;
-    const map = mapRef.current;
-    if (!pin || !map) return;
+    if (!pin) return;
     const pos = pin.getLatLng();
     if (Math.abs(pos.lat - latitude) < 1e-7 && Math.abs(pos.lng - longitude) < 1e-7) return;
     pin.setLatLng([latitude, longitude]);
-    map.setView([latitude, longitude], map.getZoom(), { animate: true });
   }, [latitude, longitude]);
+
+  useEffect(() => {
+    if (recenterKey < 1) return;
+    const map = mapRef.current;
+    if (!map) return;
+    const { latitude: la, longitude: lo } = coordsRef.current;
+    map.flyTo([la, lo], Math.max(map.getZoom(), 15), { animate: true });
+  }, [recenterKey]);
 
   return (
     <div className="events-map publish-location-map">
+      <MapSearchBar
+        onLocated={(lat, lng) => {
+          markerRef.current?.setLatLng([lat, lng]);
+          mapRef.current?.flyTo([lat, lng], 16, { animate: true });
+          onChangeRef.current(lat, lng);
+        }}
+      />
       <div
         ref={containerRef}
         className="events-map-canvas publish-location-map-canvas"
         role="application"
         aria-label="Confirmar localização do evento no mapa"
       />
-      <p className="publish-map-hint">Toque no mapa ou arraste o pin para confirmar o local.</p>
+      <p className="publish-map-hint">
+        Arraste o mapa, toque para posicionar o pin ou use a busca acima.
+      </p>
     </div>
   );
 }
-
-export const PUBLISH_MAP_DEFAULT = {
-  latitude: CITY_CENTER[0] as number,
-  longitude: CITY_CENTER[1] as number,
-};

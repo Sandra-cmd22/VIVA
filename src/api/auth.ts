@@ -24,6 +24,13 @@ export function login(email: string, password: string) {
   });
 }
 
+export function loginWithGoogle(credential: string) {
+  return apiRequest<AuthSession>("/auth/google", {
+    method: "POST",
+    body: JSON.stringify({ credential }),
+  });
+}
+
 export function fetchMe() {
   return apiRequest<{ user: AuthSession["user"] }>("/auth/me", { auth: true });
 }
@@ -33,5 +40,22 @@ export function patchMe(body: { name?: string; city?: string; preferences?: stri
     method: "PATCH",
     auth: true,
     body: JSON.stringify(body),
+  });
+}
+
+export function uploadAvatar(file: File) {
+  const body = new FormData();
+  body.append("avatar", file);
+  return apiRequest<{ user: AuthSession["user"] }>("/users/me/avatar", {
+    method: "POST",
+    auth: true,
+    body,
+  });
+}
+
+export function deleteAvatar() {
+  return apiRequest<{ user: AuthSession["user"] }>("/users/me/avatar", {
+    method: "DELETE",
+    auth: true,
   });
 }

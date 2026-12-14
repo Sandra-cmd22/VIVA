@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { serializeUser } from "../lib/serializers.js";
+import { deleteUploadFile, saveAvatarFile } from "../lib/upload.js";
 import { loadUser } from "../plugins/auth.js";
 
 const patchSchema = z.object({
@@ -34,6 +35,47 @@ export async function usersRoutes(app: FastifyInstance) {
   app.get("/api/users/me", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = await loadUser(request);
     if (!user) return reply.code(404).send({ error: "Usuário não encontrado" });
+    return { user: serializeUser(user) };
+  });
+
+  app.post("/api/users/me/avatar", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const file = await request.file();
+    if (!file || file.fieldname !== "avatar") {
+      return reply.code(400).send({ error: "Envie uma imagem no campo avatar" });
+    }
+    let filename: string | null;
+    try {
+      filename = await saveAvatarFile(file);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Não foi possível salvar a imagem";
+      return reply.code(400).send({ error: message });
+    }
+    if (!filename) {
+      return reply.code(400).send({ error: "Arquivo inválido" });
+    }
+    const current = await loadUser(request);
+    if (!current) return reply.code(404).send({ error: "Usuário não encontrado" });
+    const user = await prisma.user.update({
+      where: { id: current.id },
+      data: { avatarPath: filename },
+      include: { professionalProfile: true },
+    });
+    await deleteUploadFile(current.avatarPath);
+    return { user: serializeUser(user) };
+  });
+
+  app.delete("/api/users/me/avatar", { preHandler: [app.authenticate] }, async (request, reply) => {
+    const current = await loadUser(request);
+    if (!current) return reply.code(404).send({ error: "Usuário não encontrado" });
+    if (!current.avatarPath) {
+      return { user: serializeUser(current) };
+    }
+    const user = await prisma.user.update({
+      where: { id: current.id },
+      data: { avatarPath: null },
+      include: { professionalProfile: true },
+    });
+    await deleteUploadFile(current.avatarPath);
     return { user: serializeUser(user) };
   });
 }

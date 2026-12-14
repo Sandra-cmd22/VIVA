@@ -11,4 +11,17 @@ export const env = {
   appPublicUrl: (process.env.APP_PUBLIC_URL ?? "http://localhost:8443").replace(/\/$/, ""),
   uploadDir: path.resolve(process.env.UPLOAD_DIR ?? path.join(__dirname, "../uploads")),
   databaseUrl: process.env.DATABASE_URL,
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY?.trim() || "",
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY?.trim() || "",
+  vapidSubject: process.env.VAPID_SUBJECT?.trim() || "mailto:contato@viva.local",
 };
+
+export function pushPublicKey(): string | null {
+  return env.vapidPublicKey || null;
+}
+
+export function googleOAuthConfigured() {
+  return Boolean(env.googleClientId && env.googleClientSecret);
+}

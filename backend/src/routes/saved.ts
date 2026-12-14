@@ -21,9 +21,17 @@ async function applyReminder(eventId: string, reminderEnabled: boolean) {
   const event = await prisma.event.findFirst({
     where: { id: eventId, status: EventStatus.published },
   });
-  if (!event) return { reminderEnabled: false, remindAt: null as Date | null };
-  if (!reminderEnabled) return { reminderEnabled: false, remindAt: null };
-  return { reminderEnabled: true, remindAt: computeRemindAt(event.startsAt) };
+  if (!event) {
+    return { reminderEnabled: false, remindAt: null as Date | null, reminderNotifiedAt: null };
+  }
+  if (!reminderEnabled) {
+    return { reminderEnabled: false, remindAt: null as Date | null, reminderNotifiedAt: null };
+  }
+  return {
+    reminderEnabled: true,
+    remindAt: computeRemindAt(event.startsAt),
+    reminderNotifiedAt: null,
+  };
 }
 
 export async function savedRoutes(app: FastifyInstance) {
@@ -55,7 +63,7 @@ export async function savedRoutes(app: FastifyInstance) {
 
     const reminder = parsed.data.reminderEnabled
       ? await applyReminder(eventId, true)
-      : { reminderEnabled: false, remindAt: null as Date | null };
+      : { reminderEnabled: false, remindAt: null as Date | null, reminderNotifiedAt: null };
 
     await prisma.savedEvent.upsert({
       where: { userId_eventId: { userId: sub, eventId } },
@@ -83,11 +91,28 @@ export async function savedRoutes(app: FastifyInstance) {
     const existing = await prisma.savedEvent.findUnique({
       where: { userId_eventId: { userId: sub, eventId } },
     });
-    if (!existing) {
-      return reply.code(404).send({ error: "Salve o evento nos favoritos antes do lembrete" });
-    }
-
     const reminder = await applyReminder(eventId, parsed.data.reminderEnabled);
+
+    if (!existing) {
+      const event = await prisma.event.findFirst({
+        where: { id: eventId, status: EventStatus.published },
+      });
+      if (!event) return reply.code(404).send({ error: "Evento não encontrado" });
+      await prisma.savedEvent.create({
+        data: {
+          userId: sub,
+          eventId,
+          reminderEnabled: reminder.reminderEnabled,
+          remindAt: reminder.remindAt,
+        },
+      });
+      const row = await prisma.savedEvent.findUnique({
+        where: { userId_eventId: { userId: sub, eventId } },
+        include: { event: true },
+      });
+      if (!row) return reply.code(500).send({ error: "Falha ao salvar lembrete" });
+      return { item: serializeSavedRow(row) };
+    }
     await prisma.savedEvent.update({
       where: { userId_eventId: { userId: sub, eventId } },
       data: reminder,

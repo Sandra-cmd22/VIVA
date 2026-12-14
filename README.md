@@ -38,7 +38,7 @@ pnpm dev
 
 API em `http://localhost:3000` — health: `GET /api/health`
 
-Conta demo do seed: `demo@viva.local` / `demo1234`
+O `pnpm db:seed` **limpa** eventos e usuários com senha; **mantém** contas só com login social (Google, `password_hash` nulo) e cria 20 estabelecimentos de Limoeiro com e-mail `estab.*@viva-test.local` (dados em `backend/prisma/data/estabelecimentos-limoeiro.json`).
 
 ## Frontend
 
@@ -60,9 +60,18 @@ pnpm test:api      # smoke da API (backend em :3000)
 pnpm test:build    # build de produção + PWA
 ```
 
-### PWA
+### PWA e notificações
 
 O build gera `manifest.webmanifest` e service worker (cache do app + rede primeiro para `/api`). Em produção, sirva front e API no mesmo host ou defina `VITE_API_URL` apontando para a API.
+
+**Lembretes no celular:** instale o app na tela inicial, ative **Perfil → Notificações** e use **Lembrete** no evento. Com **Web Push** configurado no backend, o servidor envia o aviso mesmo com o app fechado.
+
+```bash
+cd backend
+pnpm push:vapid-keys   # copie VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY para backend/.env
+```
+
+Reinicie o backend após definir as chaves. `GET /api/health` retorna `push: true` quando estiver ativo.
 
 ## Funcionalidades v1
 
@@ -81,3 +90,9 @@ O build gera `manifest.webmanifest` e service worker (cache do app + rede primei
 | `backend/.env` | `JWT_SECRET` | Assinatura do token |
 | `backend/.env` | `APP_PUBLIC_URL` | URL pública para links de compartilhamento |
 | `backend/.env` | `UPLOAD_DIR` | Pasta de imagens (`backend/uploads`) |
+| `backend/.env` | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Login social (OAuth Web) |
+| `.env` (raiz) | `VITE_GOOGLE_CLIENT_ID` | Mesmo Client ID no frontend |
+
+**Mapas e busca de endereço** usam **OpenStreetMap + Leaflet** (gratuito). O link “Abrir no mapa” leva ao Google Maps no celular/navegador do usuário, sem custo para a plataforma.
+
+No [Google Cloud Console](https://console.cloud.google.com/apis/credentials), configure o cliente OAuth **Aplicativo da Web** com origem JavaScript autorizada (ex.: `http://localhost:8443`).

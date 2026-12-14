@@ -24,30 +24,60 @@ export class ApiError extends Error {
 
 export async function apiRequest<T>(
   path: string,
-  options: RequestInit & { auth?: boolean } = {},
+  options: RequestInit & { auth?: boolean; timeoutMs?: number; noStore?: boolean } = {},
 ): Promise<T> {
-  const { auth = false, headers, ...rest } = options;
+  const { auth = false, headers, timeoutMs, noStore, ...rest } = options;
   const h = new Headers(headers);
-  if (!h.has("Content-Type") && !(rest.body instanceof FormData)) {
+  const hasBody = rest.body !== undefined && rest.body !== null && rest.body !== "";
+  if (hasBody && !h.has("Content-Type") && !(rest.body instanceof FormData)) {
     h.set("Content-Type", "application/json");
   }
   if (auth) {
     const token = getToken();
     if (token) h.set("Authorization", `Bearer ${token}`);
   }
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer =
+    controller &&
+    window.setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
   let res: Response;
   try {
-    res = await fetch(`${getApiBase()}${path}`, { ...rest, headers: h });
+    res = await fetch(`${getApiBase()}${path}`, {
+      ...rest,
+      headers: h,
+      signal: controller?.signal ?? rest.signal,
+      cache: noStore ? "no-store" : rest.cache,
+    });
   } catch {
+    if (controller?.signal.aborted) {
+      throw new ApiError(
+        "O envio demorou demais. Confira sua internet, se o backend está ativo (pnpm dev:all) e tente de novo.",
+        0,
+      );
+    }
     throw new ApiError(
       "Não foi possível conectar à API. Verifique se o backend está rodando (pnpm dev:api ou pnpm dev:all).",
       0,
     );
+  } finally {
+    if (timer) window.clearTimeout(timer);
   }
   if (res.status === 204) return undefined as T;
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
-    throw new ApiError(data.error ?? "Erro na requisição", res.status);
+    if (res.status === 502 || res.status === 503) {
+      throw new ApiError(
+        "API indisponível. Na raiz do projeto rode pnpm dev:api ou pnpm dev:all (backend na porta 3000).",
+        res.status,
+      );
+    }
+    const fallback =
+      res.status === 400
+        ? "Requisição inválida. Atualize a página e tente de novo."
+        : "Erro na requisição";
+    throw new ApiError(data.error ?? fallback, res.status);
   }
   return data as T;
 }

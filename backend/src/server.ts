@@ -10,6 +10,11 @@ import { usersRoutes } from "./routes/users.js";
 import { eventsRoutes } from "./routes/events.js";
 import { savedRoutes } from "./routes/saved.js";
 import { creatorsRoutes } from "./routes/creators.js";
+import { homeBoostsRoutes } from "./routes/homeBoosts.js";
+import { pushRoutes } from "./routes/push.js";
+import { goingRoutes } from "./routes/going.js";
+import { startReminderDispatcher } from "./lib/reminderDispatcher.js";
+import { pushConfigured } from "./lib/push.js";
 
 const app = Fastify({ logger: true });
 
@@ -21,7 +26,7 @@ await app.register(cors, {
 });
 
 await app.register(multipart, {
-  limits: { fileSize: 8 * 1024 * 1024 },
+  limits: { fileSize: 20 * 1024 * 1024 },
 });
 
 await registerAuth(app);
@@ -37,11 +42,14 @@ await app.register(usersRoutes);
 await app.register(eventsRoutes);
 await app.register(savedRoutes);
 await app.register(creatorsRoutes);
-
-app.get("/api/health", async () => ({ ok: true }));
+await app.register(homeBoostsRoutes);
+await app.register(pushRoutes);
+await app.register(goingRoutes);
+app.get("/api/health", async () => ({ ok: true, push: pushConfigured() }));
 
 try {
   await app.listen({ port: env.port, host: env.host });
+  startReminderDispatcher(app.log);
 } catch (err) {
   app.log.error(err);
   process.exit(1);

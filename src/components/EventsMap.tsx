@@ -1,6 +1,7 @@
 import L from "leaflet";
 import { useEffect, useMemo, useRef } from "react";
 import type { EventItem } from "../types/event";
+import { MapSearchBar } from "./MapSearchBar";
 
 import "leaflet/dist/leaflet.css";
 
@@ -22,8 +23,11 @@ export function EventsMap({
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const onOpenRef = useRef(onOpen);
+  const userMovedRef = useRef(false);
+  const lastFitKeyRef = useRef("");
 
   const mappable = useMemo(() => events.filter(hasCoords), [events]);
+  const fitKey = useMemo(() => mappable.map((e) => e.id).sort().join(","), [mappable]);
 
   useEffect(() => {
     onOpenRef.current = onOpen;
@@ -34,6 +38,9 @@ export function EventsMap({
 
     const map = L.map(containerRef.current, {
       scrollWheelZoom: true,
+      dragging: true,
+      touchZoom: true,
+      doubleClickZoom: true,
       zoomControl: true,
     }).setView(CITY_CENTER, DEFAULT_ZOOM);
 
@@ -43,10 +50,23 @@ export function EventsMap({
       maxZoom: 19,
     }).addTo(map);
 
+    map.on("dragstart", () => {
+      userMovedRef.current = true;
+    });
+    map.on("zoomstart", () => {
+      userMovedRef.current = true;
+    });
+
     mapRef.current = map;
     layerRef.current = L.layerGroup().addTo(map);
 
+    const resize = () => map.invalidateSize();
+    const t1 = window.setTimeout(resize, 50);
+    const t2 = window.setTimeout(resize, 350);
+
     return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
@@ -69,7 +89,7 @@ export function EventsMap({
         radius: 9,
         color: "#ffffff",
         weight: 2,
-        fillColor: "#ff1b62",
+        fillColor: "#0f766e",
         fillOpacity: 0.95,
       });
 
@@ -80,6 +100,13 @@ export function EventsMap({
       marker.addTo(layer);
     }
 
+    if (fitKey !== lastFitKeyRef.current) {
+      lastFitKeyRef.current = fitKey;
+      userMovedRef.current = false;
+    }
+
+    if (userMovedRef.current) return;
+
     if (mappable.length === 1) {
       map.setView([mappable[0].latitude, mappable[0].longitude], 15);
     } else if (mappable.length > 1) {
@@ -87,15 +114,23 @@ export function EventsMap({
     } else {
       map.setView(CITY_CENTER, DEFAULT_ZOOM);
     }
-  }, [mappable]);
+  }, [mappable, fitKey]);
 
   return (
     <div className="events-map">
+      <MapSearchBar
+        onLocated={(lat, lng) => {
+          const map = mapRef.current;
+          if (!map) return;
+          userMovedRef.current = true;
+          map.flyTo([lat, lng], 16, { animate: true });
+        }}
+      />
       <div ref={containerRef} className="events-map-canvas" role="application" aria-label="Mapa de eventos" />
       {mappable.length === 0 && (
         <p className="events-map-empty">
-          Nenhum evento com localização no mapa. Os endereços serão exibidos quando as coordenadas forem
-          cadastradas.
+          Nenhum evento com localização no mapa. Use a busca acima ou filtre eventos com endereço
+          cadastrado.
         </p>
       )}
     </div>

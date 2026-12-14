@@ -12,7 +12,9 @@ const ALLOWED_MIMES = new Set([
   "image/heic",
   "image/heif",
 ]);
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
+const MAX_BANNER_BYTES = 3 * 1024 * 1024;
+const MAX_AVATAR_BYTES = 20 * 1024 * 1024;
 
 function mimeFromFilename(filename: string): string | null {
   const lower = filename.toLowerCase();
@@ -24,14 +26,20 @@ function mimeFromFilename(filename: string): string | null {
   return null;
 }
 
-function resolveMime(file: MultipartFile): string | null {
-  const raw = (file.mimetype || "").toLowerCase().split(";")[0].trim();
+type UploadMimeHints = { mimetype?: string; filename?: string };
+
+function resolveMimeHints(hints: UploadMimeHints): string | null {
+  const raw = (hints.mimetype || "").toLowerCase().split(";")[0].trim();
   if (raw === "image/jpg") return "image/jpeg";
   if (ALLOWED_MIMES.has(raw)) return raw;
   if (raw === "application/octet-stream" || raw === "") {
-    return mimeFromFilename(file.filename);
+    return hints.filename ? mimeFromFilename(hints.filename) : null;
   }
   return null;
+}
+
+function resolveMime(file: MultipartFile): string | null {
+  return resolveMimeHints({ mimetype: file.mimetype, filename: file.filename });
 }
 
 function extForMime(mime: string): string {
@@ -45,18 +53,62 @@ export async function ensureUploadDir() {
   await fs.mkdir(env.uploadDir, { recursive: true });
 }
 
-export async function saveCoverFile(file: MultipartFile | undefined) {
-  if (!file) return null;
-  const mime = resolveMime(file);
+export async function deleteUploadFile(filename: string | null | undefined) {
+  if (!filename) return;
+  const safe = path.basename(filename);
+  if (safe !== filename) return;
+  try {
+    await fs.unlink(path.join(env.uploadDir, safe));
+  } catch {
+    /* arquivo já removido */
+  }
+}
+
+async function saveImageBuffer(
+  buf: Buffer,
+  hints: UploadMimeHints,
+  maxBytes: number,
+  maxLabelMb: number,
+) {
+  const mime = resolveMimeHints(hints);
   if (!mime) {
     throw new Error("Tipo de arquivo não permitido. Use PNG, JPG ou WEBP.");
   }
-  const buf = await file.toBuffer();
-  if (buf.length > MAX_BYTES) {
-    throw new Error("Arquivo excede 8 MB.");
+  if (buf.length > maxBytes) {
+    throw new Error(`Arquivo excede ${maxLabelMb} MB.`);
   }
   const filename = `${randomUUID()}${extForMime(mime)}`;
   await ensureUploadDir();
   await fs.writeFile(path.join(env.uploadDir, filename), buf);
   return filename;
+}
+
+async function saveImageFile(
+  file: MultipartFile | undefined,
+  maxBytes: number,
+  maxLabelMb: number,
+) {
+  if (!file) return null;
+  const buf = await file.toBuffer();
+  return saveImageBuffer(buf, { mimetype: file.mimetype, filename: file.filename }, maxBytes, maxLabelMb);
+}
+
+export async function saveCoverBuffer(buf: Buffer, hints: UploadMimeHints) {
+  return saveImageBuffer(buf, hints, MAX_COVER_BYTES, 8);
+}
+
+export async function saveCoverFile(file: MultipartFile | undefined) {
+  return saveImageFile(file, MAX_COVER_BYTES, 8);
+}
+
+export async function saveHomeBannerFile(file: MultipartFile | undefined) {
+  return saveImageFile(file, MAX_BANNER_BYTES, 3);
+}
+
+export async function saveHomeBannerBuffer(buf: Buffer, hints: UploadMimeHints) {
+  return saveImageBuffer(buf, hints, MAX_BANNER_BYTES, 3);
+}
+
+export async function saveAvatarFile(file: MultipartFile | undefined) {
+  return saveImageFile(file, MAX_AVATAR_BYTES, 20);
 }

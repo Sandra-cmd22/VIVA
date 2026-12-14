@@ -60,11 +60,44 @@ export function useAuth() {
     [applySession],
   );
 
+  const loginGoogle = useCallback(
+    async (credential: string) => {
+      const session = await authApi.loginWithGoogle(credential);
+      applySession(session.token, session.user);
+      return session.user;
+    },
+    [applySession],
+  );
+
   const updateProfile = useCallback(async (body: Parameters<typeof authApi.patchMe>[0]) => {
     const { user: updated } = await authApi.patchMe(body);
     setUser(updated);
     return updated;
   }, []);
 
-  return { user, role, loading, login, register, logout, refresh, updateProfile };
+  const setAvatar = useCallback(async (file: File) => {
+    const { user: updated } = await authApi.uploadAvatar(file);
+    setUser(updated);
+    return updated;
+  }, []);
+
+  const removeAvatar = useCallback(async () => {
+    const { user: updated } = await authApi.deleteAvatar();
+    setUser(updated);
+    return updated;
+  }, []);
+
+  return {
+    user,
+    role,
+    loading,
+    login,
+    loginGoogle,
+    register,
+    logout,
+    refresh,
+    updateProfile,
+    setAvatar,
+    removeAvatar,
+  };
 }

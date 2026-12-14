@@ -1,9 +1,33 @@
 import type { FastifyInstance } from "fastify";
-import { EventStatus } from "@prisma/client";
+import { EventStatus, UserRole } from "@prisma/client";
 import { prisma } from "../db.js";
-import { serializePublicCreator } from "../lib/serializers.js";
+import { serializeCreatorListItem, serializePublicCreator } from "../lib/serializers.js";
 
 export async function creatorsRoutes(app: FastifyInstance) {
+  app.get("/api/creators", async (request) => {
+    const q = request.query as { q?: string };
+    const term = q.q?.trim();
+    const users = await prisma.user.findMany({
+      where: {
+        role: UserRole.professional,
+        professionalProfile: { isNot: null },
+        ...(term
+          ? {
+              OR: [
+                { name: { contains: term, mode: "insensitive" } },
+                { professionalProfile: { businessName: { contains: term, mode: "insensitive" } } },
+                { professionalProfile: { category: { contains: term, mode: "insensitive" } } },
+              ],
+            }
+          : {}),
+      },
+      include: { professionalProfile: true },
+      orderBy: { name: "asc" },
+      take: 50,
+    });
+    return { creators: users.map((u) => serializeCreatorListItem(u)) };
+  });
+
   app.get("/api/creators/:id", async (request, reply) => {
     const { id } = request.params as { id: string };
     const user = await prisma.user.findUnique({

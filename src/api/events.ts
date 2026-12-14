@@ -1,4 +1,5 @@
 import type { EventItem } from "../types/event";
+import { prepareCoverForUpload } from "../lib/coverUpload";
 import { apiRequest } from "./client";
 
 export function fetchEvents(params?: { q?: string; category?: string }) {
@@ -14,7 +15,7 @@ export function fetchEvent(id: string) {
 }
 
 export function fetchMyEvents() {
-  return apiRequest<{ events: EventItem[] }>("/me/events", { auth: true });
+  return apiRequest<{ events: EventItem[] }>("/me/events", { auth: true, noStore: true });
 }
 
 export function shareEvent(id: string) {
@@ -42,7 +43,8 @@ export type PublishEventPayload = {
   cover?: File | null;
 };
 
-export function createEvent(payload: PublishEventPayload) {
+export async function createEvent(payload: PublishEventPayload) {
+  const cover = await prepareCoverForUpload(payload.cover);
   const form = new FormData();
   Object.entries(payload).forEach(([key, value]) => {
     if (key === "cover") return;
@@ -55,12 +57,51 @@ export function createEvent(payload: PublishEventPayload) {
       }
     } else form.append(key, String(value));
   });
-  if (payload.cover) {
-    form.append("cover", payload.cover, payload.cover.name || "cover.jpg");
+  if (cover) {
+    form.append("cover", cover, cover.name || "cover.jpg");
   }
   return apiRequest<{ event: EventItem }>("/events", {
     method: "POST",
     auth: true,
     body: form,
+    timeoutMs: 120_000,
+  });
+}
+
+import type { HomeBannerBoost } from "../types/homeBoost";
+
+export function promoteEventToHomeBanner(eventId: string, days: number) {
+  return apiRequest<{ boost: HomeBannerBoost }>(
+    `/events/${eventId}/home-banner`,
+    {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify({ days }),
+    },
+  );
+}
+
+export async function updateEvent(id: string, payload: PublishEventPayload) {
+  const cover = await prepareCoverForUpload(payload.cover);
+  const form = new FormData();
+  Object.entries(payload).forEach(([key, value]) => {
+    if (key === "cover") return;
+    if (value === undefined || value === null) return;
+    if (key === "free" || key === "family" || key === "registration") {
+      form.append(key, value ? "true" : "false");
+    } else if (key === "latitude" || key === "longitude") {
+      if (value !== null && value !== undefined && value !== "") {
+        form.append(key, String(value));
+      }
+    } else form.append(key, String(value));
+  });
+  if (cover) {
+    form.append("cover", cover, cover.name || "cover.jpg");
+  }
+  return apiRequest<{ event: EventItem }>(`/events/${id}`, {
+    method: "PATCH",
+    auth: true,
+    body: form,
+    timeoutMs: 120_000,
   });
 }

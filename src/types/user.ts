@@ -6,6 +6,7 @@ export type ApiUser = {
   name: string;
   role: "user" | "professional";
   city: string;
+  avatarUrl: string | null;
   preferences: string[];
   professionalProfile: {
     id: string;
