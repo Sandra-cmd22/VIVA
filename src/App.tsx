@@ -8,7 +8,7 @@ import { HomeSpotlightCarousel } from "./components/HomeSpotlightCarousel";
 import { EventLocationMap } from "./components/EventLocationMap";
 import { EventsMap } from "./components/EventsMap";
 import { PUBLISH_MAP_DEFAULT, PublishLocationMap } from "./components/PublishLocationMap";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import { buildMapsUrl } from "./lib/maps";
 import { shareEventLink } from "./lib/shareEvent";
 import type { RegisterInput } from "./api/auth";
@@ -1829,6 +1829,52 @@ function DetailGoingSocial({ count }: { count: number }) {
   );
 }
 
+type DetailFact = {
+  icon: IconName;
+  title: string;
+  subtitle?: string;
+  href?: string;
+};
+
+function DetailFactSection({ title, items }: { title: string; items: DetailFact[] }) {
+  return (
+    <section className="detail-fact-section">
+      <h2 className="detail-fact-section-title">{title}</h2>
+      <ul className="detail-fact-list">
+        {items.map((item) => {
+          const content = (
+            <>
+              <span className="detail-fact-icon" aria-hidden>
+                <Icon name={item.icon} size={20} strokeWidth={1.75} />
+              </span>
+              <span className="detail-fact-copy">
+                <strong>{item.title}</strong>
+                {item.subtitle ? <small>{item.subtitle}</small> : null}
+              </span>
+            </>
+          );
+          return (
+            <li key={`${title}-${item.icon}-${item.title}`}>
+              {item.href ? (
+                <a
+                  className="detail-fact-row"
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {content}
+                </a>
+              ) : (
+                <div className="detail-fact-row">{content}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function DetailQueroIrButton({
   going,
   onClick,
@@ -1997,6 +2043,47 @@ function Details({
     " Esta publicação usa dados demonstrativos criados para apresentar a experiência do VIVA. Verifique disponibilidade, horários e condições diretamente com o organizador.";
   const aboutFull = `${event.description}${aboutNote}`;
   const whatsAppUrl = buildWhatsAppUrl(event.contact, event.title);
+  const mapsUrl = buildMapsUrl(event);
+  const gettingThereFacts: DetailFact[] = [
+    {
+      icon: "pin",
+      title: event.place,
+      subtitle: event.address || "Endereço confirmar com o organizador",
+    },
+    {
+      icon: "map",
+      title: "Abrir no mapa",
+      subtitle: "Ver rota e localização",
+      href: mapsUrl,
+    },
+  ];
+  const atEventFacts: DetailFact[] = [
+    {
+      icon: "calendar",
+      title: detailDateLabel,
+      subtitle: event.day,
+    },
+    {
+      icon: "clock",
+      title: event.time,
+      subtitle: "Horário do evento",
+    },
+    {
+      icon: "ticket",
+      title: event.price,
+      subtitle: "Entrada",
+    },
+    {
+      icon: "user",
+      title: event.family ? "Classificação livre" : "Consulte o organizador",
+      subtitle: "Público",
+    },
+    {
+      icon: event.registration ? "list" : "ticket",
+      title: event.registration ? "Inscrição necessária" : "Portas abertas",
+      subtitle: "Forma de acesso",
+    },
+  ];
   return (
     <main className="details-page">
       <div className="shell breadcrumb detail-breadcrumb-desktop">
@@ -2043,32 +2130,18 @@ function Details({
             </button>
           </div>
         </div>
+        <div className="detail-hero-shade-mobile" aria-hidden />
+        <div className="detail-hero-copy-mobile">
+          <p className="detail-hero-eyebrow">{event.category}</p>
+          <h1 className="detail-hero-title-mobile">{event.title}</h1>
+          <p className="detail-hero-subplace">{event.place}</p>
+        </div>
       </div>
       <div className="detail-sheet">
-        <div className="shell detail-layout">
+        <div className="detail-layout details-inner">
           <article className="detail-main">
             <div className="detail-mobile-head">
               <h1 className="detail-title-mobile">{event.title}</h1>
-              <div className="detail-address-row">
-                <p className="detail-meta-line detail-meta-line--address">
-                  <Icon name="pin" size={17} />
-                  <span>
-                    {event.place} · {event.address}
-                  </span>
-                </p>
-                <DetailQueroIrButton
-                  going={going}
-                  onClick={() => void handleGoing()}
-                  compact
-                  disabled={goingToggling}
-                />
-              </div>
-              <p className="detail-meta-line">
-                <Icon name="calendar" size={17} />
-                <span>
-                  {detailDateLabel} · {event.time}
-                </span>
-              </p>
               <DetailGoingSocial count={goingCount} />
             </div>
             <span className="overline detail-overline-desktop">
@@ -2096,8 +2169,10 @@ function Details({
               </button>
             </div>
             {saveNotice && <p className="save-notice save-notice-mobile">{saveNotice}</p>}
+            <DetailFactSection title="Como chegar" items={gettingThereFacts} />
+            <DetailFactSection title="No evento" items={atEventFacts} />
             <section className="detail-about-section">
-              <h2>Sobre</h2>
+              <h2 className="detail-fact-section-title">Sobre</h2>
               <p className={aboutExpanded ? "detail-about-expanded" : "detail-about-clamp"}>
                 {aboutFull}
               </p>
@@ -2109,43 +2184,14 @@ function Details({
                 {aboutExpanded ? "Ver menos" : "Ler mais"}
               </button>
             </section>
-            <section className="detail-info-section">
-              <h2>Informações</h2>
-              <div className="detail-info-cards">
-                <div>
-                  <small>Entrada</small>
-                  <b>{event.price}</b>
-                </div>
-                <div>
-                  <small>Classificação</small>
-                  <b>{event.family ? "Livre" : "Consulte"}</b>
-                </div>
-                <div>
-                  <small>Tipo</small>
-                  <b>{event.registration ? "Inscrição" : "Portas abertas"}</b>
-                </div>
-              </div>
-            </section>
-            <section>
-              <h2>Localização</h2>
-              <div className="location-card">
+            <section className="detail-map-section">
+              <h2 className="detail-fact-section-title">Mapa</h2>
+              <div className="location-card location-card--detail-sheet">
                 <EventLocationMap latitude={event.latitude} longitude={event.longitude} />
-                <div>
-                  <b>{event.place}</b>
-                  <p>{event.address}</p>
-                  <a
-                    className="detail-maps-link"
-                    href={buildMapsUrl(event)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Abrir no mapa <Icon name="arrow" size={15} />
-                  </a>
-                </div>
               </div>
             </section>
             <section className="detail-contact-section">
-              <h2>Contato</h2>
+              <h2 className="detail-fact-section-title">Contato</h2>
               <div className="detail-organizer-card">
                 <div className="detail-organizer-avatar">
                   <span>{organizerInitials || "OR"}</span>
@@ -2314,7 +2360,7 @@ function Details({
         </aside>
         </div>
       </div>
-      <section className="shell related">
+      <section className="related details-inner">
         <SectionTitle title="Você também pode gostar" />
         <div className="events-grid events-grid--home">
           {events
