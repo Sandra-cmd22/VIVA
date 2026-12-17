@@ -4,7 +4,9 @@ import { prisma } from "../db.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { serializeUser } from "../lib/serializers.js";
 import { verifyGoogleCredential } from "../lib/google-auth.js";
-import { env, googleOAuthConfigured } from "../env.js";
+import { env, googleOAuthConfigured, supabaseConfigured } from "../env.js";
+import { verifySupabaseAccessToken } from "../lib/supabase-auth.js";
+import { findOrCreateUserFromSupabaseClaims } from "../lib/supabase-user.js";
 import { loadUser } from "../plugins/auth.js";
 
 const registerSchema = z.object({
@@ -25,11 +27,45 @@ const googleSchema = z.object({
   credential: z.string().min(10),
 });
 
+const supabaseSchema = z.object({
+  accessToken: z.string().min(20),
+});
+
 export async function authRoutes(app: FastifyInstance) {
   app.get("/api/auth/google/config", async () => ({
     enabled: googleOAuthConfigured(),
     clientId: googleOAuthConfigured() ? env.googleClientId : null,
   }));
+
+  app.get("/api/auth/supabase/config", async () => ({
+    enabled: supabaseConfigured(),
+    url: supabaseConfigured() ? env.supabaseUrl : null,
+    publishableKey: supabaseConfigured() ? env.supabasePublishableKey : null,
+  }));
+
+  app.post("/api/auth/supabase", async (request, reply) => {
+    if (!supabaseConfigured()) {
+      return reply.code(503).send({ error: "Login com Supabase indisponível" });
+    }
+    const body = supabaseSchema.safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: "accessToken inválido" });
+    }
+    let claims;
+    try {
+      claims = await verifySupabaseAccessToken(body.data.accessToken);
+    } catch {
+      return reply.code(401).send({ error: "Token Supabase inválido ou expirado" });
+    }
+    let user;
+    try {
+      user = await findOrCreateUserFromSupabaseClaims(claims);
+    } catch {
+      return reply.code(400).send({ error: "Conta Supabase sem e-mail utilizável" });
+    }
+    const token = await reply.jwtSign({ sub: user.id, role: user.role });
+    return { token, user: serializeUser(user) };
+  });
   app.post("/api/auth/register", async (request, reply) => {
     const body = registerSchema.safeParse(request.body);
     if (!body.success) {

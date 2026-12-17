@@ -18,6 +18,48 @@ declare module "fastify" {
 }
 
 import fastifyJwt from "@fastify/jwt";
+import { verifySupabaseAccessToken, supabaseAuthEnabled } from "../lib/supabase-auth.js";
+import { findOrCreateUserFromSupabaseClaims } from "../lib/supabase-user.js";
+
+function bearerToken(request: FastifyRequest): string | null {
+  const raw = request.headers.authorization;
+  if (!raw?.startsWith("Bearer ")) return null;
+  const token = raw.slice(7).trim();
+  return token || null;
+}
+
+async function authenticateBearer(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  optional: boolean,
+) {
+  const token = bearerToken(request);
+  if (!token) {
+    if (optional) return;
+    return reply.code(401).send({ error: "Não autorizado" });
+  }
+
+  try {
+    await request.jwtVerify();
+    return;
+  } catch {
+    /* tenta Supabase abaixo */
+  }
+
+  if (!supabaseAuthEnabled()) {
+    if (optional) return;
+    return reply.code(401).send({ error: "Não autorizado" });
+  }
+
+  try {
+    const claims = await verifySupabaseAccessToken(token);
+    const user = await findOrCreateUserFromSupabaseClaims(claims);
+    request.user = { sub: user.id, role: user.role };
+  } catch {
+    if (optional) return;
+    return reply.code(401).send({ error: "Não autorizado" });
+  }
+}
 
 export async function registerAuth(app: FastifyInstance) {
   await app.register(fastifyJwt, {
@@ -26,19 +68,11 @@ export async function registerAuth(app: FastifyInstance) {
   });
 
   app.decorate("authenticate", async (request: FastifyRequest, reply: FastifyReply) => {
-    try {
-      await request.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: "Não autorizado" });
-    }
+    await authenticateBearer(request, reply, false);
   });
 
-  app.decorate("authenticateOptional", async (request: FastifyRequest) => {
-    try {
-      await request.jwtVerify();
-    } catch {
-      /* visitante */
-    }
+  app.decorate("authenticateOptional", async (request: FastifyRequest, reply: FastifyReply) => {
+    await authenticateBearer(request, reply, true);
   });
 }
 

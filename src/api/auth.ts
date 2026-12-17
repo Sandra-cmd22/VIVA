@@ -31,6 +31,24 @@ export function loginWithGoogle(credential: string) {
   });
 }
 
+export type SupabaseAuthConfig = {
+  enabled: boolean;
+  url: string | null;
+  publishableKey: string | null;
+};
+
+export function fetchSupabaseConfig() {
+  return apiRequest<SupabaseAuthConfig>("/auth/supabase/config");
+}
+
+/** Troca o access token do Supabase pelo JWT da API VIVA (compatível com o restante do app). */
+export function loginWithSupabase(accessToken: string) {
+  return apiRequest<AuthSession>("/auth/supabase", {
+    method: "POST",
+    body: JSON.stringify({ accessToken }),
+  });
+}
+
 export function fetchMe() {
   return apiRequest<{ user: AuthSession["user"] }>("/auth/me", { auth: true });
 }

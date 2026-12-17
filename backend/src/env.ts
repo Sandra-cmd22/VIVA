@@ -16,7 +16,15 @@ export const env = {
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY?.trim() || "",
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY?.trim() || "",
   vapidSubject: process.env.VAPID_SUBJECT?.trim() || "mailto:contato@viva.local",
+  supabaseUrl: (process.env.SUPABASE_URL ?? "").replace(/\/$/, ""),
+  supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ?? "",
+  supabaseSecretKey: process.env.SUPABASE_SECRET_KEY?.trim() ?? "",
+  supabaseJwksUrl: process.env.SUPABASE_JWKS_URL?.trim() ?? "",
 };
+
+export function supabaseConfigured() {
+  return Boolean(env.supabaseUrl && env.supabaseJwksUrl);
+}
 
 export function pushPublicKey(): string | null {
   return env.vapidPublicKey || null;
