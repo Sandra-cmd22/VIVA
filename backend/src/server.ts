@@ -17,8 +17,13 @@ import { dispatchDueReminders, startReminderDispatcher } from "./lib/reminderDis
 import { pushConfigured } from "./lib/push.js";
 
 const app = Fastify({ logger: true });
+const onVercel = Boolean(process.env.VERCEL);
 
-await ensureUploadDir();
+try {
+  await ensureUploadDir();
+} catch (err) {
+  app.log.warn({ err }, "Não foi possível criar pasta de uploads");
+}
 
 await app.register(cors, {
   origin: true,
@@ -31,11 +36,15 @@ await app.register(multipart, {
 
 await registerAuth(app);
 
-await app.register(fastifyStatic, {
-  root: env.uploadDir,
-  prefix: "/uploads/",
-  decorateReply: false,
-});
+try {
+  await app.register(fastifyStatic, {
+    root: env.uploadDir,
+    prefix: "/uploads/",
+    decorateReply: false,
+  });
+} catch (err) {
+  app.log.warn({ err }, "Servir /uploads indisponível neste ambiente");
+}
 
 await app.register(authRoutes);
 await app.register(usersRoutes);
@@ -45,7 +54,12 @@ await app.register(creatorsRoutes);
 await app.register(homeBoostsRoutes);
 await app.register(pushRoutes);
 await app.register(goingRoutes);
-app.get("/api/health", async () => ({ ok: true, push: pushConfigured() }));
+app.get("/api/health", async () => ({
+  ok: true,
+  push: pushConfigured(),
+  database: Boolean(env.databaseUrl),
+  vercel: onVercel,
+}));
 
 app.get("/api/cron/reminders", async (request, reply) => {
   const secret = process.env.CRON_SECRET?.trim();
@@ -56,14 +70,18 @@ app.get("/api/cron/reminders", async (request, reply) => {
   return { ok: true };
 });
 
-const onVercel = Boolean(process.env.VERCEL);
+const listenPort = Number(process.env.PORT ?? env.port);
+const listenHost = onVercel ? "0.0.0.0" : env.host;
 
 try {
-  await app.listen({ port: env.port, host: env.host });
+  await app.listen({ port: listenPort, host: listenHost });
   if (!onVercel) {
     startReminderDispatcher(app.log);
   }
 } catch (err) {
   app.log.error(err);
-  process.exit(1);
+  if (!onVercel) {
+    process.exit(1);
+  }
+  throw err;
 }
