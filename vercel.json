@@ -39,7 +39,7 @@
   ],
   "schedules": {
     "reminders": {
-      "schedule": "*/5 * * * *",
+      "schedule": "*/15 * * * *",
       "path": "/api/cron/reminders",
       "requestMethod": "GET"
     }
