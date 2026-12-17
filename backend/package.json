@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.3",
   "engines": {
-    "node": "22.x"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "prisma generate && tsx watch src/server.ts",
@@ -16,8 +17,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed-events": "tsx prisma/seed-establishment-events.ts",
     "db:fetch-covers": "tsx prisma/fetch-establishment-covers.ts",
-    "push:vapid-keys": "tsx scripts/generate-vapid-keys.ts",
-    "postinstall": "prisma generate"
+    "push:vapid-keys": "tsx scripts/generate-vapid-keys.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
