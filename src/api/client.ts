@@ -1,5 +1,6 @@
 const TOKEN_KEY = "viva_token";
 
+/** Padrão `/api` — na Vercel os rewrites do projeto encaminham para o serviço `backend`. */
 export function getApiBase() {
   const base = import.meta.env.VITE_API_URL as string | undefined;
   return (base ?? "/api").replace(/\/$/, "");

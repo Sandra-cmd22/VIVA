@@ -95,4 +95,51 @@ Reinicie o backend após definir as chaves. `GET /api/health` retorna `push: tru
 
 **Mapas e busca de endereço** usam **OpenStreetMap + Leaflet** (gratuito). O link “Abrir no mapa” leva ao Google Maps no celular/navegador do usuário, sem custo para a plataforma.
 
-No [Google Cloud Console](https://console.cloud.google.com/apis/credentials), configure o cliente OAuth **Aplicativo da Web** com origem JavaScript autorizada (ex.: `http://localhost:8443`).
+No [Google Cloud Console](https://console.cloud.google.com/apis/credentials), configure o cliente OAuth **Aplicativo da Web** com origem JavaScript autorizada (ex.: `http://localhost:8443` e o domínio de produção na Vercel).
+
+## Deploy na Vercel (multi-service)
+
+O repositório inclui `vercel.json` com dois serviços:
+
+| Serviço | Pasta | Público? | Função |
+|--------|--------|----------|--------|
+| `app` | `.` (Vite) | Sim — `/*` (exceto rotas abaixo) | SPA + PWA |
+| `backend` | `backend` (Fastify) | Via rewrite | API em `/api/*` e arquivos em `/uploads/*` |
+
+Rotas públicas (rewrites, do mais específico ao catch-all):
+
+1. `/api/(.*)` → serviço `backend`
+2. `/uploads/(.*)` → serviço `backend`
+3. `/(.*)` → serviço `app`
+
+O frontend chama a API com base **`/api`** (padrão em `src/api/client.ts`); não é necessário `VITE_API_URL` quando front e API estão no mesmo domínio.
+
+**Variáveis no painel Vercel** (mínimo para o backend funcionar):
+
+- `DATABASE_URL` — Postgres gerenciado (Vercel Postgres, Neon, Supabase DB, etc.)
+- `JWT_SECRET`
+- `APP_PUBLIC_URL` — URL do site (ex.: `https://seu-projeto.vercel.app`)
+- `CRON_SECRET` — token para `GET /api/cron/reminders` (lembretes push no serverless)
+- OAuth / VAPID / Supabase conforme `backend/.env.example`
+
+Opcional na raiz (build do `app`): `VITE_GOOGLE_CLIENT_ID`, `VITE_SUPABASE_*`.
+
+**Bindings serviço-a-serviço:** o browser fala com `/api` no mesmo host; não há chamadas server-side do `app` ao `backend`, então **nenhum binding** foi declarado. Se no futuro houver SSR ou funções na raiz que chamem a API, adicione no serviço chamador:
+
+```json
+"bindings": [
+  { "type": "service", "service": "backend", "format": "url", "env": "BACKEND_URL" }
+]
+```
+
+e use `process.env.BACKEND_URL` no código (somente em runtime, não no build).
+
+Local com os dois serviços:
+
+```bash
+vercel dev
+```
+
+**Limitações em serverless:** uploads gravados em disco (`UPLOAD_DIR`) são **efêmeros** — em produção use Blob/S3 ou similar. Após o primeiro deploy, rode migrações no banco (`pnpm exec prisma migrate deploy` no `backend`, ou no CI).
+
+Documentação: [Vercel Services](https://vercel.com/docs/services), [Fastify na Vercel](https://vercel.com/docs/frameworks/backend/fastify).

@@ -13,7 +13,7 @@ import { creatorsRoutes } from "./routes/creators.js";
 import { homeBoostsRoutes } from "./routes/homeBoosts.js";
 import { pushRoutes } from "./routes/push.js";
 import { goingRoutes } from "./routes/going.js";
-import { startReminderDispatcher } from "./lib/reminderDispatcher.js";
+import { dispatchDueReminders, startReminderDispatcher } from "./lib/reminderDispatcher.js";
 import { pushConfigured } from "./lib/push.js";
 
 const app = Fastify({ logger: true });
@@ -47,9 +47,22 @@ await app.register(pushRoutes);
 await app.register(goingRoutes);
 app.get("/api/health", async () => ({ ok: true, push: pushConfigured() }));
 
+app.get("/api/cron/reminders", async (request, reply) => {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret || request.headers.authorization !== `Bearer ${secret}`) {
+    return reply.code(401).send({ error: "Unauthorized" });
+  }
+  await dispatchDueReminders(app.log);
+  return { ok: true };
+});
+
+const onVercel = Boolean(process.env.VERCEL);
+
 try {
   await app.listen({ port: env.port, host: env.host });
-  startReminderDispatcher(app.log);
+  if (!onVercel) {
+    startReminderDispatcher(app.log);
+  }
 } catch (err) {
   app.log.error(err);
   process.exit(1);

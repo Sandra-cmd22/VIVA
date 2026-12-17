@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.3",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "vite",
     "dev:api": "pnpm --dir backend dev",
@@ -11,7 +15,8 @@
     "preview": "vite preview",
     "format": "oxfmt",
     "test:api": "bash scripts/smoke-api.sh",
-    "test:build": "pnpm run build"
+    "test:build": "pnpm run build",
+    "vercel:dev": "vercel dev"
   },
   "dependencies": {
     "@react-oauth/google": "^0.13.5",

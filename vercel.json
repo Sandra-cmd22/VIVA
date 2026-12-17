@@ -1,0 +1,47 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "vite",
+      "installCommand": "pnpm install",
+      "buildCommand": "pnpm run build",
+      "outputDirectory": "dist",
+      "devCommand": "pnpm dev"
+    },
+    "backend": {
+      "root": "backend",
+      "framework": "fastify",
+      "installCommand": "pnpm install",
+      "buildCommand": "pnpm exec prisma generate",
+      "devCommand": "pnpm dev"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/uploads/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "app"
+      }
+    }
+  ],
+  "schedules": {
+    "reminders": {
+      "schedule": "*/5 * * * *",
+      "path": "/api/cron/reminders",
+      "requestMethod": "GET"
+    }
+  }
+}
