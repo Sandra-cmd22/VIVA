@@ -22,10 +22,21 @@ export const env = {
   supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ?? "",
   supabaseSecretKey: process.env.SUPABASE_SECRET_KEY?.trim() ?? "",
   supabaseJwksUrl: process.env.SUPABASE_JWKS_URL?.trim() ?? "",
+  supabaseStorageBucket: process.env.SUPABASE_STORAGE_BUCKET?.trim() ?? "viva-media",
+  adminEmails: new Set(
+    (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  ),
 };
 
 export function supabaseConfigured() {
   return Boolean(env.supabaseUrl && env.supabaseJwksUrl);
+}
+
+export function objectStorageConfigured() {
+  return Boolean(env.supabaseUrl && env.supabaseSecretKey && env.supabaseStorageBucket);
 }
 
 export function pushPublicKey(): string | null {

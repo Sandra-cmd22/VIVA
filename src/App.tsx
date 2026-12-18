@@ -33,7 +33,9 @@ import {
   notificationsPreferenceOn,
   getNotificationPermission,
 } from "./lib/pwaNotifications";
+import { ModerationPanel } from "./components/ModerationPanel";
 import { geocodeSearch } from "./lib/geocode";
+import { isValidHttpUrl, normalizeHttpUrl } from "./lib/httpUrl";
 import { eventMatchesQuery } from "./lib/search";
 import { useEstablishmentSearch, useEstablishments } from "./hooks/useEstablishments";
 import { useHomeBoosts } from "./hooks/useHomeBoosts";
@@ -55,7 +57,8 @@ type Page =
   | "plans"
   | "profile"
   | "creator"
-  | "details";
+  | "details"
+  | "moderation";
 
 const categories = [
   ["Shows e música", "music"],
@@ -2307,10 +2310,15 @@ function Details({
               {event.price}
             </strong>
             <DetailGoingSocial count={goingCount} />
-            {event.registration && (
-              <button type="button" className="outline-button detail-inscricao-btn">
+            {event.registration && event.externalLink && (
+              <a
+                className="outline-button detail-inscricao-btn"
+                href={event.externalLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Fazer inscrição
-              </button>
+              </a>
             )}
             {reminder && remindLabel && (
               <p className="reminder-hint">
@@ -2449,6 +2457,12 @@ function Publish({
       if (form.mapEnabled && !form.mapConfirmed) {
         return "Toque no mapa para confirmar onde o evento acontece.";
       }
+      if (form.registration && !form.link.trim()) {
+        return "Informe o link de inscrição (página ou formulário).";
+      }
+      if (form.link.trim() && !isValidHttpUrl(form.link)) {
+        return "Link inválido. Use http:// ou https://.";
+      }
     }
     if (current === 3) {
       return publishFormError(1) ?? publishFormError(2);
@@ -2512,7 +2526,7 @@ function Publish({
       price: form.price,
       organizer: form.organizer.trim(),
       contact: form.contact.trim(),
-      link: form.link.trim(),
+      link: normalizeHttpUrl(form.link) ?? "",
       family: form.family,
       registration: form.registration,
       latitude: form.mapEnabled ? form.latitude : null,
@@ -2832,6 +2846,18 @@ function Publish({
                     Inscrição
                   </button>
                 </div>
+                {form.registration && (
+                  <label>
+                    Link de inscrição *
+                    <input
+                      value={form.link}
+                      onChange={(e) => change("link", e.target.value)}
+                      placeholder="https://…"
+                      inputMode="url"
+                      autoComplete="url"
+                    />
+                  </label>
+                )}
               </div>
               <div className="entry-choice publish-map-choice">
                 <b>Mostrar no mapa</b>
@@ -3056,11 +3082,21 @@ function truncateDashboardEventTitle(title: string, maxLen = 34) {
 }
 
 function dashboardEventStatusLabel(status: EventItem["status"] | undefined) {
-  return status === "pending_approval" ? "Aguardando aprovação" : "Publicado";
+  if (status === "pending_approval") return "Aguardando aprovação";
+  if (status === "rejected") return "Rejeitado";
+  return "Publicado";
 }
 
 function dashboardEventStatusShort(status: EventItem["status"] | undefined) {
-  return status === "pending_approval" ? "Pendente" : "Publicado";
+  if (status === "pending_approval") return "Pendente";
+  if (status === "rejected") return "Rejeitado";
+  return "Publicado";
+}
+
+function dashboardEventStatusClass(status: EventItem["status"] | undefined) {
+  if (status === "pending_approval") return " pending";
+  if (status === "rejected") return " rejected";
+  return "";
 }
 
 function Dashboard({
@@ -3184,8 +3220,7 @@ function Dashboard({
                 <p className="demo-note">Você ainda não publicou eventos. Crie o primeiro!</p>
               ) : (
                 recentEvents.slice(0, 5).map((e) => {
-                  const pending = e.status === "pending_approval";
-                  const statusClass = `event-table-status${pending ? " pending" : ""}`;
+                  const statusClass = `event-table-status${dashboardEventStatusClass(e.status)}`;
                   return (
                     <div className="event-table-row" key={e.id}>
                       <div className="event-table-thumb">
@@ -3277,6 +3312,11 @@ function Dashboard({
               {myEvents.map((e) => (
                 <li key={e.id}>
                   <EventCard event={e} onOpen={() => open(e)} />
+                  {e.status === "rejected" && e.rejectionReason && (
+                    <p className="dashboard-rejection-note" role="status">
+                      <strong>Rejeitado:</strong> {e.rejectionReason}. Edite e envie novamente.
+                    </p>
+                  )}
                   {e.status === "published" && (
                     <p className="dashboard-event-going-stat">
                       <Icon name="user" size={15} aria-hidden />
@@ -3709,6 +3749,18 @@ function Profile({
             </div>
             <Icon name="chevron" />
           </button>
+          {user.isAdmin && (
+            <button type="button" className="pro-profile" onClick={() => go("moderation")}>
+              <span>
+                <Icon name="settings" />
+              </span>
+              <div>
+                <b>Moderação de eventos</b>
+                <p>Aprovar ou rejeitar publicações pendentes</p>
+              </div>
+              <Icon name="chevron" />
+            </button>
+          )}
           <button type="button" className="outline-button profile-logout" onClick={onLogout}>
             Sair da conta
           </button>
@@ -3805,9 +3857,13 @@ export default function App() {
   }, []);
 
   const go = (p: Page) => {
-    if (auth.role === "visitor" && ["publish", "profile", "dashboard"].includes(p)) {
+    if (auth.role === "visitor" && ["publish", "profile", "dashboard", "moderation"].includes(p)) {
       setPendingPage(p);
       setAuthOpen(true);
+      return;
+    }
+    if (p === "moderation" && !auth.user?.isAdmin) {
+      setPage("profile");
       return;
     }
     if (p === "home") {
@@ -4043,6 +4099,9 @@ export default function App() {
         />
       )}
       {page === "plans" && <Plans />}
+      {page === "moderation" && auth.user?.isAdmin && (
+        <ModerationPanel back={() => go("profile")} open={open} />
+      )}
       {page === "profile" && auth.user && (
         <Profile
           go={go}

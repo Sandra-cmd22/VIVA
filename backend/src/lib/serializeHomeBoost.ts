@@ -1,4 +1,5 @@
 import type { Event, HomeBannerBoost, ProfessionalProfile, User } from "@prisma/client";
+import { resolveStoredMediaUrl } from "./media-url.js";
 import { serializeEvent } from "./serializers.js";
 
 type Row = HomeBannerBoost & {
@@ -31,7 +32,7 @@ export function serializeHomeBoost(row: Row) {
 
   const displayName = row.creator.professionalProfile?.businessName ?? row.creator.name;
   const subtitle = row.creator.professionalProfile?.category ?? "";
-  const bannerImageUrl = row.bannerPath ? `/uploads/${row.bannerPath}` : "/event-covers/cover-00.jpg";
+  const bannerImageUrl = resolveStoredMediaUrl(row.bannerPath, "/event-covers/cover-00.jpg");
   return {
     id: row.id,
     kind: "establishment" as const,

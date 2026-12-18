@@ -1,4 +1,6 @@
 import type { Event, ProfessionalProfile, User } from "@prisma/client";
+import { isAdminEmail } from "./admin.js";
+import { resolveStoredMediaUrl } from "./media-url.js";
 
 const MONTHS = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
 const WEEKDAYS = ["DOMINGO", "SEGUNDA", "TERÇA", "QUARTA", "QUINTA", "SEXTA", "SÁBADO"];
@@ -39,9 +41,7 @@ function staticCoverUrl(imageFallback: number) {
 }
 
 export function serializeEvent(event: EventRow) {
-  const imageUrl = event.imagePath
-    ? `/uploads/${event.imagePath}`
-    : staticCoverUrl(event.imageFallback);
+  const imageUrl = resolveStoredMediaUrl(event.imagePath, staticCoverUrl(event.imageFallback));
   return {
     id: event.id,
     creatorId: event.creatorId,
@@ -70,6 +70,7 @@ export function serializeEvent(event: EventRow) {
     status: event.status,
     contact: event.contact,
     externalLink: event.externalLink ?? undefined,
+    rejectionReason: event.rejectionReason ?? undefined,
   };
 }
 
@@ -120,7 +121,10 @@ export function serializeUser(
     name: user.name,
     role: user.role,
     city: user.city,
-    avatarUrl: user.avatarPath ? `/uploads/${user.avatarPath}` : null,
+    avatarUrl: user.avatarPath
+      ? resolveStoredMediaUrl(user.avatarPath, `/uploads/${user.avatarPath}`)
+      : null,
+    isAdmin: isAdminEmail(user.email),
     preferences: user.preferences,
     professionalProfile: user.professionalProfile
       ? {

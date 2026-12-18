@@ -26,6 +26,7 @@ export type EventItem = {
   status?: string;
   contact?: string;
   externalLink?: string;
+  rejectionReason?: string;
   /** Total de usuários que marcaram "Quero ir" (painel do criador). */
   goingCount?: number;
 };

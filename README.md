@@ -89,7 +89,9 @@ Reinicie o backend após definir as chaves. `GET /api/health` retorna `push: tru
 | `backend/.env` | `DATABASE_URL` | Postgres |
 | `backend/.env` | `JWT_SECRET` | Assinatura do token |
 | `backend/.env` | `APP_PUBLIC_URL` | URL pública para links de compartilhamento |
-| `backend/.env` | `UPLOAD_DIR` | Pasta de imagens (`backend/uploads`) |
+| `backend/.env` | `UPLOAD_DIR` | Pasta de imagens em desenvolvimento (`backend/uploads`) |
+| `backend/.env` | `SUPABASE_STORAGE_BUCKET` | Bucket público para capas/avatars em produção |
+| `backend/.env` | `ADMIN_EMAILS` | E-mails autorizados a moderar eventos (vírgula) |
 | `backend/.env` | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Login social (OAuth Web) |
 | `.env` (raiz) | `VITE_GOOGLE_CLIENT_ID` | Mesmo Client ID no frontend |
 
@@ -121,6 +123,8 @@ O frontend chama a API com base **`/api`** (padrão em `src/api/client.ts`); nã
 - `APP_PUBLIC_URL` — URL do site (ex.: `https://seu-projeto.vercel.app`)
 - `CRON_SECRET` — token para `GET /api/cron/reminders` (lembretes push no serverless)
 - OAuth / VAPID / Supabase conforme `backend/.env.example`
+- `SUPABASE_STORAGE_BUCKET` + chaves Supabase (uploads persistentes no serverless)
+- `ADMIN_EMAILS` (moderação: aprovar/rejeitar em **Perfil → Moderação**)
 
 Opcional na raiz (build do `app`): `VITE_GOOGLE_CLIENT_ID`, `VITE_SUPABASE_*`.
 
@@ -140,6 +144,10 @@ Local com os dois serviços:
 vercel dev
 ```
 
-**Limitações em serverless:** uploads gravados em disco (`UPLOAD_DIR`) são **efêmeros** — em produção use Blob/S3 ou similar. Após o primeiro deploy, rode migrações no banco (`pnpm exec prisma migrate deploy` no `backend`, ou no CI).
+**Uploads em produção:** configure **Supabase Storage** (bucket público `viva-media` ou o nome em `SUPABASE_STORAGE_BUCKET`). Sem isso, `POST /events` com capa falha na Vercel. Em desenvolvimento local, arquivos ficam em `backend/uploads` e são servidos em `/uploads`.
+
+**Moderação:** novos eventos ficam em `pending_approval` até um e-mail listado em `ADMIN_EMAILS` aprovar em **Perfil → Moderação de eventos**.
+
+Após o primeiro deploy, rode migrações no banco (`cd backend && pnpm exec prisma migrate deploy`, ou no CI).
 
 Documentação: [Vercel Services](https://vercel.com/docs/services), [Fastify na Vercel](https://vercel.com/docs/frameworks/backend/fastify).

@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { MultipartFile } from "@fastify/multipart";
 import { env } from "../env.js";
+import { deleteStoredMedia, objectStorageConfigured, uploadPublicObject } from "./object-storage.js";
 
 const ALLOWED_MIMES = new Set([
   "image/jpeg",
@@ -38,10 +39,6 @@ function resolveMimeHints(hints: UploadMimeHints): string | null {
   return null;
 }
 
-function resolveMime(file: MultipartFile): string | null {
-  return resolveMimeHints({ mimetype: file.mimetype, filename: file.filename });
-}
-
 function extForMime(mime: string): string {
   if (mime === "image/png") return ".png";
   if (mime === "image/webp") return ".webp";
@@ -50,13 +47,18 @@ function extForMime(mime: string): string {
 }
 
 export async function ensureUploadDir() {
+  if (objectStorageConfigured() && process.env.VERCEL) return;
   await fs.mkdir(env.uploadDir, { recursive: true });
 }
 
-export async function deleteUploadFile(filename: string | null | undefined) {
-  if (!filename) return;
-  const safe = path.basename(filename);
-  if (safe !== filename) return;
+export async function deleteUploadFile(stored: string | null | undefined) {
+  if (!stored) return;
+  if (/^https?:\/\//i.test(stored)) {
+    await deleteStoredMedia(stored);
+    return;
+  }
+  const safe = path.basename(stored);
+  if (safe !== stored) return;
   try {
     await fs.unlink(path.join(env.uploadDir, safe));
   } catch {
@@ -64,7 +66,8 @@ export async function deleteUploadFile(filename: string | null | undefined) {
   }
 }
 
-async function saveImageBuffer(
+async function persistImage(
+  folder: "covers" | "avatars" | "banners",
   buf: Buffer,
   hints: UploadMimeHints,
   maxBytes: number,
@@ -78,37 +81,49 @@ async function saveImageBuffer(
     throw new Error(`Arquivo excede ${maxLabelMb} MB.`);
   }
   const filename = `${randomUUID()}${extForMime(mime)}`;
+
+  if (objectStorageConfigured()) {
+    return uploadPublicObject(folder, filename, buf, mime);
+  }
+
+  if (process.env.VERCEL) {
+    throw new Error(
+      "Upload em produção exige Supabase Storage (SUPABASE_STORAGE_BUCKET).",
+    );
+  }
+
   await ensureUploadDir();
   await fs.writeFile(path.join(env.uploadDir, filename), buf);
   return filename;
 }
 
 async function saveImageFile(
+  folder: "covers" | "avatars" | "banners",
   file: MultipartFile | undefined,
   maxBytes: number,
   maxLabelMb: number,
 ) {
   if (!file) return null;
   const buf = await file.toBuffer();
-  return saveImageBuffer(buf, { mimetype: file.mimetype, filename: file.filename }, maxBytes, maxLabelMb);
+  return persistImage(folder, buf, { mimetype: file.mimetype, filename: file.filename }, maxBytes, maxLabelMb);
 }
 
 export async function saveCoverBuffer(buf: Buffer, hints: UploadMimeHints) {
-  return saveImageBuffer(buf, hints, MAX_COVER_BYTES, 8);
+  return persistImage("covers", buf, hints, MAX_COVER_BYTES, 8);
 }
 
 export async function saveCoverFile(file: MultipartFile | undefined) {
-  return saveImageFile(file, MAX_COVER_BYTES, 8);
+  return saveImageFile("covers", file, MAX_COVER_BYTES, 8);
 }
 
 export async function saveHomeBannerFile(file: MultipartFile | undefined) {
-  return saveImageFile(file, MAX_BANNER_BYTES, 3);
+  return saveImageFile("banners", file, MAX_BANNER_BYTES, 3);
 }
 
 export async function saveHomeBannerBuffer(buf: Buffer, hints: UploadMimeHints) {
-  return saveImageBuffer(buf, hints, MAX_BANNER_BYTES, 3);
+  return persistImage("banners", buf, hints, MAX_BANNER_BYTES, 3);
 }
 
 export async function saveAvatarFile(file: MultipartFile | undefined) {
-  return saveImageFile(file, MAX_AVATAR_BYTES, 20);
+  return saveImageFile("avatars", file, MAX_AVATAR_BYTES, 20);
 }

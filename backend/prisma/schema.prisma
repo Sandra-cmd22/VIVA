@@ -103,8 +103,9 @@ model Event {
   audience      String?
   organizerName String      @map("organizer_name")
   contact       String      @default("")
-  externalLink  String?     @map("external_link")
-  createdAt     DateTime    @default(now()) @map("created_at")
+  externalLink     String?     @map("external_link")
+  rejectionReason  String?     @map("rejection_reason")
+  createdAt        DateTime    @default(now()) @map("created_at")
 
   creator          User              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
   savedEvents      SavedEvent[]

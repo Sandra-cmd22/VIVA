@@ -2,7 +2,8 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
-import { env } from "./env.js";
+import { env, objectStorageConfigured } from "./env.js";
+import { prisma } from "./db.js";
 import { ensureUploadDir } from "./lib/upload.js";
 import { registerAuth } from "./plugins/auth.js";
 import { authRoutes } from "./routes/auth.js";
@@ -13,6 +14,7 @@ import { creatorsRoutes } from "./routes/creators.js";
 import { homeBoostsRoutes } from "./routes/homeBoosts.js";
 import { pushRoutes } from "./routes/push.js";
 import { goingRoutes } from "./routes/going.js";
+import { adminEventsRoutes } from "./routes/admin-events.js";
 import { dispatchDueReminders, startReminderDispatcher } from "./lib/reminderDispatcher.js";
 import { pushConfigured } from "./lib/push.js";
 
@@ -54,12 +56,26 @@ await app.register(creatorsRoutes);
 await app.register(homeBoostsRoutes);
 await app.register(pushRoutes);
 await app.register(goingRoutes);
-app.get("/api/health", async () => ({
-  ok: true,
-  push: pushConfigured(),
-  database: Boolean(env.databaseUrl),
-  vercel: onVercel,
-}));
+await app.register(adminEventsRoutes);
+
+app.get("/api/health", async () => {
+  let database = false;
+  if (env.databaseUrl) {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      database = true;
+    } catch {
+      database = false;
+    }
+  }
+  return {
+    ok: database,
+    push: pushConfigured(),
+    database,
+    storage: objectStorageConfigured(),
+    vercel: onVercel,
+  };
+});
 
 app.get("/api/cron/reminders", async (request, reply) => {
   const secret = process.env.CRON_SECRET?.trim();

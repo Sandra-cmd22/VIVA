@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { EventStatus, HomeBoostStatus, Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { env } from "../env.js";
+import { canViewNonPublicEvent } from "../lib/event-access.js";
+import { externalLinkFieldError, parseExternalLink } from "../lib/external-link.js";
 import { deleteUploadFile, saveCoverBuffer } from "../lib/upload.js";
 import { resolveEventHomeBannerPackage } from "../lib/homeBoostPackages.js";
 import { serializeHomeBoost } from "../lib/serializeHomeBoost.js";
@@ -97,7 +99,7 @@ function readEventFields(
       endsAt,
       address: fields.address?.trim() ?? "",
       contact: fields.contact?.trim() ?? "",
-      externalLink: fields.link?.trim() || null,
+      externalLink: parseExternalLink(fields.link),
       family: parseBool(fields.family),
       registration: parseBool(fields.registration),
       publicEvent: parseBool(fields.publicEvent),
@@ -135,17 +137,21 @@ export async function eventsRoutes(app: FastifyInstance) {
     return { events: events.map((e) => serializeEvent(e)) };
   });
 
-  app.get("/api/events/:id", async (request, reply) => {
-    const { id } = request.params as { id: string };
-    const event = await prisma.event.findFirst({
-      where: {
-        id,
-        OR: [{ status: EventStatus.published }, { status: EventStatus.pending_approval }],
-      },
-    });
-    if (!event) return reply.code(404).send({ error: "Evento não encontrado" });
-    return { event: serializeEvent(event) };
-  });
+  app.get(
+    "/api/events/:id",
+    { preHandler: [app.authenticateOptional] },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const event = await prisma.event.findUnique({ where: { id } });
+      if (!event) return reply.code(404).send({ error: "Evento não encontrado" });
+
+      const viewer = await loadUser(request);
+      if (!canViewNonPublicEvent(event, viewer)) {
+        return reply.code(404).send({ error: "Evento não encontrado" });
+      }
+      return { event: serializeEvent(event) };
+    },
+  );
 
   app.post("/api/events", { preHandler: [app.authenticate] }, async (request, reply) => {
     const user = await loadUser(request);
@@ -171,6 +177,9 @@ export async function eventsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Campos obrigatórios ausentes" });
     }
 
+    const linkError = externalLinkFieldError(data.registration, fields.link);
+    if (linkError) return reply.code(400).send({ error: linkError });
+
     const event = await prisma.event.create({
       data: {
         creatorId: user.id,
@@ -189,8 +198,8 @@ export async function eventsRoutes(app: FastifyInstance) {
         organizerName: data.organizer,
         contact: data.contact,
         externalLink: data.externalLink,
-        // TODO: voltar para pending_approval quando moderação estiver ativa
-        status: EventStatus.published,
+        status: EventStatus.pending_approval,
+        rejectionReason: null,
         family: data.family,
         registration: data.registration,
         publicEvent: data.publicEvent,
@@ -234,6 +243,11 @@ export async function eventsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "Campos obrigatórios ausentes" });
     }
 
+    const linkError = externalLinkFieldError(data.registration, fields.link);
+    if (linkError) return reply.code(400).send({ error: linkError });
+
+    const resubmitAfterReject = existing.status === EventStatus.rejected;
+
     const event = await prisma.event.update({
       where: { id },
       data: {
@@ -255,6 +269,9 @@ export async function eventsRoutes(app: FastifyInstance) {
         family: data.family,
         registration: data.registration,
         publicEvent: data.publicEvent,
+        ...(resubmitAfterReject
+          ? { status: EventStatus.pending_approval, rejectionReason: null }
+          : {}),
       },
     });
 

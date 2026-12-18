@@ -13,6 +13,7 @@ export type ApiUser = {
     businessName: string;
     category: string;
   } | null;
+  isAdmin?: boolean;
 };
 
 export type AuthSession = {
