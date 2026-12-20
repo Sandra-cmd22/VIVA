@@ -28,6 +28,7 @@ export function loginWithGoogle(credential: string) {
   return apiRequest<AuthSession>("/auth/google", {
     method: "POST",
     body: JSON.stringify({ credential }),
+    timeoutMs: 30_000,
   });
 }
 

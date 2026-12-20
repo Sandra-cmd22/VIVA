@@ -366,7 +366,6 @@ function AuthModal({
     setBusy(true);
     try {
       await onGoogleLogin(credential);
-      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível entrar com Google");
     } finally {
@@ -418,7 +417,6 @@ function AuthModal({
           password,
         });
       }
-      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Não foi possível continuar");
     } finally {
@@ -570,13 +568,20 @@ function AuthModal({
                 </label>
               )}
               {error && (
-                <p style={{ color: "var(--pink)", fontSize: 13, margin: 0 }}>{error}</p>
+                <p className="auth-form-error" role="alert">
+                  {error}
+                </p>
               )}
               <button className="primary-button" type="submit" disabled={busy}>
                 {mode === "login" ? "Entrar" : "Criar conta"} <Icon name="arrow" size={17} />
               </button>
             </form>
           </>
+        )}
+        {error && mode === "choice" && (
+          <p className="auth-form-error" role="alert">
+            {error}
+          </p>
         )}
         <small className="auth-disclaimer">
           Seus dados são usados só para login e publicações no VIVA.
@@ -4004,19 +4009,24 @@ export default function App() {
     }
   };
 
+  const completeAuth = () => {
+    setAuthOpen(false);
+    void afterAuth();
+  };
+
   const handleLogin = async (email: string, password: string) => {
     await auth.login(email, password);
-    await afterAuth();
+    completeAuth();
   };
 
   const handleRegister = async (input: RegisterInput) => {
     await auth.register(input);
-    await afterAuth();
+    completeAuth();
   };
 
   const handleGoogleLogin = async (credential: string) => {
     await auth.loginGoogle(credential);
-    await afterAuth();
+    completeAuth();
   };
 
   return (

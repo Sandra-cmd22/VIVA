@@ -5,6 +5,7 @@ import {
   unsaveEvent,
   updateSavedReminder,
 } from "../api/saved";
+import { getToken } from "../api/client";
 import type { UserRole } from "../types/user";
 
 export function useSavedEvents(role: UserRole) {
@@ -33,7 +34,7 @@ export function useSavedEvents(role: UserRole) {
   );
 
   const reload = useCallback(async () => {
-    if (role === "visitor") {
+    if (!getToken()) {
       setSavedItems([]);
       setSavedIds([]);
       setReminders({});
@@ -47,7 +48,7 @@ export function useSavedEvents(role: UserRole) {
       setSavedIds([]);
       setReminders({});
     }
-  }, [applyItems, role]);
+  }, [applyItems]);
 
   useEffect(() => {
     void reload();
