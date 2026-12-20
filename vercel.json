@@ -13,7 +13,7 @@
       "root": "backend",
       "framework": "fastify",
       "installCommand": "pnpm install --frozen-lockfile",
-      "buildCommand": "pnpm exec prisma generate",
+      "buildCommand": "pnpm run vercel-build",
       "devCommand": "pnpm dev"
     }
   },

@@ -76,6 +76,12 @@ export async function apiRequest<T>(
     }
   }
   const apiMessage = data.error ?? data.message;
+  const contentType = res.headers.get("content-type") ?? "";
+  const looksLikeHtml =
+    /^\s*<!doctype html/i.test(raw) ||
+    /^\s*<html/i.test(raw) ||
+    (contentType.includes("text/html") && !contentType.includes("json"));
+
   if (!res.ok) {
     if (res.status === 502 || res.status === 503) {
       const prodHint =
@@ -99,5 +105,17 @@ export async function apiRequest<T>(
             : `Erro na requisição (HTTP ${res.status}).`;
     throw new ApiError(apiMessage ?? fallback, res.status);
   }
-  return (raw ? JSON.parse(raw) : {}) as T;
+
+  if (looksLikeHtml) {
+    throw new ApiError(
+      "A rota /api não está ligada ao backend na Vercel (resposta HTML). Confira o serviço backend e o redeploy.",
+      res.status,
+    );
+  }
+
+  try {
+    return (raw ? JSON.parse(raw) : {}) as T;
+  } catch {
+    throw new ApiError("Resposta inválida da API (não é JSON).", res.status);
+  }
 }

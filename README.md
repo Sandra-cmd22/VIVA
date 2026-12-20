@@ -150,6 +150,14 @@ vercel dev
 
 Após o primeiro deploy, rode migrações no banco (`cd backend && pnpm exec prisma migrate deploy`, ou no CI).
 
+**Se `/api/health` abre a mesma tela do site:** o rewrite não está chegando no serviço `backend`. No painel Vercel, confira **dois** deploys (Services: `app` + `backend`), faça redeploy dos dois e teste com:
+
+```bash
+curl -sS "https://SEU-DOMINIO.vercel.app/api/health"
+```
+
+Deve retornar **JSON**, não HTML. Depois do deploy do app, limpe o service worker (aba anônima ou DevTools → Application → Unregister).
+
 **Cadastro/login não funciona em produção?** Confira nesta ordem:
 
 1. `GET /api/health` → `database` deve ser `true`. Se `false`, falta ou está errado o `DATABASE_URL` no serviço **`backend`** (não só no app).

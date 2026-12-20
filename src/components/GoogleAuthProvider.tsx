@@ -9,6 +9,8 @@ import {
 } from "react";
 import { getApiBase } from "../api/client";
 
+const CONFIG_TIMEOUT_MS = 8_000;
+
 type GoogleAuthState = {
   clientId: string;
   ready: boolean;
@@ -23,15 +25,21 @@ export function useGoogleAuth() {
   return useContext(GoogleAuthContext);
 }
 
-/** Client ID do botão Google = mesmo configurado no backend (fonte única). */
+/** Client ID do botão Google = backend (API) com fallback VITE_ no build. */
 export function GoogleAuthProvider({ children }: { children: ReactNode }) {
   const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? "";
-  const [clientId, setClientId] = useState("");
-  const [ready, setReady] = useState(false);
+  const [clientId, setClientId] = useState(envId);
+  const [ready, setReady] = useState(Boolean(envId));
 
   useEffect(() => {
     let cancelled = false;
-    void fetch(`${getApiBase()}/auth/google/config`)
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), CONFIG_TIMEOUT_MS);
+
+    void fetch(`${getApiBase()}/auth/google/config`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { enabled?: boolean; clientId?: string | null } | null) => {
         if (cancelled) return;
@@ -42,10 +50,14 @@ export function GoogleAuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) setClientId(envId);
       })
       .finally(() => {
+        window.clearTimeout(timer);
         if (!cancelled) setReady(true);
       });
+
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [envId]);
 

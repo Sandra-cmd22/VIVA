@@ -47,14 +47,17 @@ await app.register(multipart, {
 
 await registerAuth(app);
 
-try {
-  await app.register(fastifyStatic, {
-    root: env.uploadDir,
-    prefix: "/uploads/",
-    decorateReply: false,
-  });
-} catch (err) {
-  app.log.warn({ err }, "Servir /uploads indisponível neste ambiente");
+const serveLocalUploads = !onVercel || !objectStorageConfigured();
+if (serveLocalUploads) {
+  try {
+    await app.register(fastifyStatic, {
+      root: env.uploadDir,
+      prefix: "/uploads/",
+      decorateReply: false,
+    });
+  } catch (err) {
+    app.log.warn({ err }, "Servir /uploads indisponível neste ambiente");
+  }
 }
 
 await app.register(authRoutes);
@@ -95,18 +98,26 @@ app.get("/api/cron/reminders", async (request, reply) => {
   return { ok: true };
 });
 
+await app.ready();
+
 const listenPort = Number(process.env.PORT ?? env.port);
 const listenHost = onVercel ? "0.0.0.0" : env.host;
 
-try {
-  await app.listen({ port: listenPort, host: listenHost });
-  if (!onVercel) {
-    startReminderDispatcher(app.log);
+if (onVercel) {
+  try {
+    await app.listen({ port: listenPort, host: listenHost });
+  } catch (err) {
+    app.log.warn({ err }, "listen() indisponível no runtime serverless; app permanece pronto via ready()");
   }
-} catch (err) {
-  app.log.error(err);
-  if (!onVercel) {
+} else {
+  try {
+    await app.listen({ port: listenPort, host: listenHost });
+    startReminderDispatcher(app.log);
+  } catch (err) {
+    app.log.error(err);
     process.exit(1);
   }
-  throw err;
 }
+
+export { app };
+export default app;

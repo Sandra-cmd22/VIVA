@@ -14,6 +14,8 @@ export function register(input: RegisterInput) {
   return apiRequest<AuthSession>("/auth/register", {
     method: "POST",
     body: JSON.stringify(input),
+    timeoutMs: 30_000,
+    noStore: true,
   });
 }
 
@@ -21,6 +23,8 @@ export function login(email: string, password: string) {
   return apiRequest<AuthSession>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
+    timeoutMs: 30_000,
+    noStore: true,
   });
 }
 

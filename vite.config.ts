@@ -62,6 +62,7 @@ export default defineConfig(({ mode }) => {
         workbox: {
           importScripts: ["/sw-notifications.js"],
           navigateFallback: "/index.html",
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/uploads(?:\/|$)/],
           globPatterns: ["**/*.{js,css,html,ico,svg,woff2}", "**/favicon.png"],
           globIgnores: [
             "**/viva-events-collage.png",
