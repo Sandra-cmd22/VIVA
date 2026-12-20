@@ -1,5 +1,6 @@
 import { GoogleLogin } from "@react-oauth/google";
 import { useEffect, useRef, useState } from "react";
+import { useGoogleAuth } from "./GoogleAuthProvider";
 
 type Props = {
   onCredential: (credential: string) => void | Promise<void>;
@@ -8,7 +9,7 @@ type Props = {
 };
 
 export function GoogleSignInButton({ onCredential, onError, disabled }: Props) {
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const { clientId, ready } = useGoogleAuth();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(320);
 
@@ -22,7 +23,17 @@ export function GoogleSignInButton({ onCredential, onError, disabled }: Props) {
     return () => ro.disconnect();
   }, []);
 
-  if (!clientId?.trim()) return null;
+  if (!ready) {
+    return <p className="auth-google-status">Carregando login com Google…</p>;
+  }
+
+  if (!clientId) {
+    return (
+      <p className="auth-google-status">
+        Login com Google indisponível neste ambiente. Use e-mail e senha abaixo.
+      </p>
+    );
+  }
 
   return (
     <div className="auth-google" ref={wrapRef} aria-disabled={disabled}>

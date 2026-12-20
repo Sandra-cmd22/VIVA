@@ -1,8 +1,8 @@
-import { GoogleOAuthProvider } from "@react-oauth/google";
 import { SolarProvider } from "@solar-icons/react";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { GoogleAuthProvider } from "./components/GoogleAuthProvider";
 import "./index.css";
 
 const FIGMA_HTML_SERVED_AT = "__FIGMA_HTML_SERVED_AT__";
@@ -41,16 +41,14 @@ if (import.meta.env.PROD) {
   });
 }
 
-const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? "";
-
 function Root() {
-  const app = (
-    <SolarProvider size={20} color="currentColor" strokeWidth={1.8}>
-      <App />
-    </SolarProvider>
+  return (
+    <GoogleAuthProvider>
+      <SolarProvider size={20} color="currentColor" strokeWidth={1.8}>
+        <App />
+      </SolarProvider>
+    </GoogleAuthProvider>
   );
-  if (!googleClientId) return app;
-  return <GoogleOAuthProvider clientId={googleClientId}>{app}</GoogleOAuthProvider>;
 }
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

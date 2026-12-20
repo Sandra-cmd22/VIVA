@@ -374,9 +374,29 @@ function AuthModal({
     }
   };
 
+  const validateForm = (): string | null => {
+    const mail = email.trim().toLowerCase();
+    if (mode !== "login" && !name.trim()) {
+      return mode === "professional"
+        ? "Informe o nome do estabelecimento."
+        : "Informe seu nome.";
+    }
+    if (!mail) return "Informe o e-mail.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return "E-mail inválido.";
+    if (!password) return "Informe a senha.";
+    if (password.length < 6) return "A senha precisa ter pelo menos 6 caracteres.";
+    if (mode === "professional" && !category.trim()) return "Selecione uma categoria.";
+    return null;
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    const validationError = validateForm();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "login") {
@@ -406,13 +426,21 @@ function AuthModal({
     }
   };
   return (
-    <div className="auth-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title">
-      <div className="auth-modal">
-        <button className="auth-close" onClick={onClose} aria-label="Fechar">
+    <div
+      className="auth-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="auth-modal" onMouseDown={(e) => e.stopPropagation()}>
+        <button type="button" className="auth-close" onClick={onClose} aria-label="Fechar">
           <Icon name="close" size={18} />
         </button>
         {mode !== "choice" && (
-          <button className="auth-back" onClick={() => setMode("choice")}>
+          <button type="button" className="auth-back" onClick={() => setMode("choice")}>
             <Icon name="chevron" size={16} /> Voltar
           </button>
         )}
@@ -426,7 +454,7 @@ function AuthModal({
               Visitantes exploram livremente. Uma conta é necessária apenas para salvar eventos e
               publicar.
             </p>
-            <button className="auth-option primary" onClick={() => setMode("signup")}>
+            <button type="button" className="auth-option primary" onClick={() => setMode("signup")}>
               <span>
                 <Icon name="user" size={19} />
               </span>
@@ -436,7 +464,7 @@ function AuthModal({
               </div>
               <Icon name="arrow" size={17} />
             </button>
-            <button className="auth-option" onClick={() => setMode("login")}>
+            <button type="button" className="auth-option" onClick={() => setMode("login")}>
               <span>
                 <Icon name="check" size={19} />
               </span>
@@ -446,7 +474,7 @@ function AuthModal({
               </div>
               <Icon name="arrow" size={17} />
             </button>
-            <button className="auth-option" onClick={() => setMode("professional")}>
+            <button type="button" className="auth-option" onClick={() => setMode("professional")}>
               <span>
                 <Icon name="building" size={19} />
               </span>
@@ -493,7 +521,7 @@ function AuthModal({
                 </p>
               </>
             )}
-            <form className="auth-form" onSubmit={submit}>
+            <form className="auth-form" onSubmit={submit} noValidate>
               {mode !== "login" && (
                 <label>
                   {mode === "professional" ? "Nome do estabelecimento" : "Seu nome"}
@@ -551,7 +579,7 @@ function AuthModal({
           </>
         )}
         <small className="auth-disclaimer">
-          Acesso demonstrativo. Nenhum dado real será solicitado.
+          Seus dados são usados só para login e publicações no VIVA.
         </small>
       </div>
     </div>

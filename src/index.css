@@ -359,7 +359,7 @@ svg {
 
 .auth-overlay {
   position: fixed;
-  z-index: 100;
+  z-index: 1200;
   inset: 0;
   padding: 20px;
   display: grid;
@@ -519,6 +519,16 @@ svg {
 .auth-google[aria-disabled="true"] {
   opacity: 0.55;
   pointer-events: none;
+}
+.auth-google-status {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--muted);
+  background: #f4f4f5;
 }
 .auth-form {
   display: flex;
