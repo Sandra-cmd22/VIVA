@@ -69,8 +69,14 @@ export async function apiRequest<T>(
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
     if (res.status === 502 || res.status === 503) {
+      const prodHint =
+        typeof window !== "undefined" &&
+        !/localhost|127\.0\.0\.1/.test(window.location.hostname);
       throw new ApiError(
-        "API indisponível. Na raiz do projeto rode pnpm dev:api ou pnpm dev:all (backend na porta 3000).",
+        prodHint
+          ? (data.error ??
+              "Serviço indisponível. O backend pode estar sem DATABASE_URL ou o banco pode estar offline.")
+          : "API indisponível. Na raiz do projeto rode pnpm dev:api ou pnpm dev:all (backend na porta 3000).",
         res.status,
       );
     }

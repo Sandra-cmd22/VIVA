@@ -8,18 +8,19 @@ import { env, googleOAuthConfigured, supabaseConfigured } from "../env.js";
 import { verifySupabaseAccessToken } from "../lib/supabase-auth.js";
 import { findOrCreateUserFromSupabaseClaims } from "../lib/supabase-user.js";
 import { loadUser } from "../plugins/auth.js";
+import { messageFromPrismaError } from "../lib/prisma-errors.js";
 
 const registerSchema = z.object({
   role: z.enum(["user", "professional"]),
-  name: z.string().min(2).max(120),
-  email: z.string().email(),
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(6).max(128),
   businessName: z.string().min(2).max(160).optional(),
   category: z.string().min(2).max(80).optional(),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
 });
 
@@ -67,6 +68,10 @@ export async function authRoutes(app: FastifyInstance) {
     return { token, user: serializeUser(user) };
   });
   app.post("/api/auth/register", async (request, reply) => {
+    if (!env.databaseUrl) {
+      return reply.code(503).send({ error: "Banco de dados não configurado no servidor (DATABASE_URL)." });
+    }
+
     const body = registerSchema.safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ error: "Dados inválidos", details: body.error.flatten() });
@@ -78,45 +83,66 @@ export async function authRoutes(app: FastifyInstance) {
         .send({ error: "Perfil profissional exige businessName e category" });
     }
 
-    const existing = await prisma.user.findUnique({ where: { email: data.email.toLowerCase() } });
-    if (existing) {
-      return reply.code(409).send({ error: "E-mail já cadastrado" });
-    }
+    try {
+      const existing = await prisma.user.findUnique({ where: { email: data.email } });
+      if (existing) {
+        return reply.code(409).send({ error: "E-mail já cadastrado" });
+      }
 
-    const passwordHash = await hashPassword(data.password);
-    const user = await prisma.user.create({
-      data: {
-        email: data.email.toLowerCase(),
-        passwordHash,
-        name: data.name,
-        role: data.role,
-        ...(data.role === "professional"
-          ? {
-              professionalProfile: {
-                create: {
-                  businessName: data.businessName!,
-                  category: data.category!,
+      const passwordHash = await hashPassword(data.password);
+      const user = await prisma.user.create({
+        data: {
+          email: data.email,
+          passwordHash,
+          name: data.name,
+          role: data.role,
+          ...(data.role === "professional"
+            ? {
+                professionalProfile: {
+                  create: {
+                    businessName: data.businessName!,
+                    category: data.category!,
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-      include: { professionalProfile: true },
-    });
+              }
+            : {}),
+        },
+        include: { professionalProfile: true },
+      });
 
-    const token = await reply.jwtSign({ sub: user.id, role: user.role });
-    return reply.code(201).send({ token, user: serializeUser(user) });
+      const token = await reply.jwtSign({ sub: user.id, role: user.role });
+      return reply.code(201).send({ token, user: serializeUser(user) });
+    } catch (err) {
+      request.log.error({ err }, "Falha no cadastro");
+      const prismaMsg = messageFromPrismaError(err);
+      if (prismaMsg) {
+        const status = prismaMsg.includes("cadastrado") ? 409 : 503;
+        return reply.code(status).send({ error: prismaMsg });
+      }
+      return reply.code(500).send({ error: "Não foi possível criar a conta. Tente novamente." });
+    }
   });
 
   app.post("/api/auth/login", async (request, reply) => {
+    if (!env.databaseUrl) {
+      return reply.code(503).send({ error: "Banco de dados não configurado no servidor (DATABASE_URL)." });
+    }
+
     const body = loginSchema.safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ error: "Dados inválidos" });
     }
-    const user = await prisma.user.findUnique({
-      where: { email: body.data.email.toLowerCase() },
-      include: { professionalProfile: true },
-    });
+    let user;
+    try {
+      user = await prisma.user.findUnique({
+        where: { email: body.data.email },
+        include: { professionalProfile: true },
+      });
+    } catch (err) {
+      request.log.error({ err }, "Falha no login");
+      const prismaMsg = messageFromPrismaError(err);
+      return reply.code(503).send({ error: prismaMsg ?? "Serviço temporariamente indisponível." });
+    }
     if (
       !user ||
       !user.passwordHash ||

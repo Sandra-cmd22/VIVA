@@ -21,6 +21,15 @@ import { pushConfigured } from "./lib/push.js";
 const app = Fastify({ logger: true });
 const onVercel = Boolean(process.env.VERCEL);
 
+app.setErrorHandler((err, request, reply) => {
+  request.log.error({ err }, "Erro não tratado");
+  if (reply.sent) return;
+  const status = typeof err.statusCode === "number" && err.statusCode >= 400 ? err.statusCode : 500;
+  void reply.code(status).send({
+    error: status >= 500 ? "Erro interno do servidor." : err.message,
+  });
+});
+
 try {
   await ensureUploadDir();
 } catch (err) {

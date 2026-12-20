@@ -1,3 +1,12 @@
 import { PrismaClient } from "@prisma/client";
 
-export const prisma = new PrismaClient();
+const globalForPrisma = globalThis as typeof globalThis & { __vivaPrisma?: PrismaClient };
+
+/** Reutiliza o client entre invocações na mesma instância serverless. */
+export const prisma =
+  globalForPrisma.__vivaPrisma ??
+  new PrismaClient({
+    log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+  });
+
+globalForPrisma.__vivaPrisma = prisma;

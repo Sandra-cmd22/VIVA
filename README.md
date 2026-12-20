@@ -150,4 +150,12 @@ vercel dev
 
 Após o primeiro deploy, rode migrações no banco (`cd backend && pnpm exec prisma migrate deploy`, ou no CI).
 
+**Cadastro/login não funciona em produção?** Confira nesta ordem:
+
+1. `GET /api/health` → `database` deve ser `true`. Se `false`, falta ou está errado o `DATABASE_URL` no serviço **`backend`** (não só no app).
+2. **Supabase Postgres na Vercel:** use a URL do **Transaction pooler** (porta **6543**, com `?pgbouncer=true`), não a conexão direta `:5432` para funções serverless.
+3. Rode `prisma migrate deploy` no mesmo banco da `DATABASE_URL` de produção.
+4. No navegador, DevTools → Rede → `POST /api/auth/register`: leia o JSON de erro (a mensagem agora vem do servidor).
+5. Não defina `VITE_API_URL` apontando para `localhost` no build do serviço **app**.
+
 Documentação: [Vercel Services](https://vercel.com/docs/services), [Fastify na Vercel](https://vercel.com/docs/frameworks/backend/fastify).

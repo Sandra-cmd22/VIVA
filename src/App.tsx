@@ -380,18 +380,23 @@ function AuthModal({
     setBusy(true);
     try {
       if (mode === "login") {
-        await onLogin(email, password);
+        await onLogin(email.trim().toLowerCase(), password);
       } else if (mode === "professional") {
         await onRegister({
           role: "professional",
-          name,
-          email,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
           password,
-          businessName: name,
+          businessName: name.trim(),
           category,
         });
       } else {
-        await onRegister({ role: "user", name, email, password });
+        await onRegister({
+          role: "user",
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+        });
       }
       onClose();
     } catch (e) {
