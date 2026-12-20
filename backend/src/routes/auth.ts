@@ -155,44 +155,60 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/auth/google", async (request, reply) => {
+    if (!env.databaseUrl) {
+      return reply.code(503).send({ error: "Banco de dados não configurado no servidor (DATABASE_URL)." });
+    }
     if (!googleOAuthConfigured()) {
-      return reply.code(503).send({ error: "Login com Google indisponível" });
+      return reply
+        .code(503)
+        .send({ error: "Login com Google indisponível. Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no backend." });
     }
     const body = googleSchema.safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ error: "Token Google inválido" });
     }
-    let profile;
+
     try {
-      profile = await verifyGoogleCredential(body.data.credential);
-    } catch {
-      return reply.code(401).send({ error: "Não foi possível validar o login com Google" });
-    }
+      const profile = await verifyGoogleCredential(body.data.credential);
 
-    let user = await prisma.user.findUnique({
-      where: { email: profile.email },
-      include: { professionalProfile: true },
-    });
-    if (!user) {
-      user = await prisma.user.create({
-        data: {
-          email: profile.email,
-          name: profile.name,
-          passwordHash: null,
-          role: "user",
-        },
+      let user = await prisma.user.findUnique({
+        where: { email: profile.email },
         include: { professionalProfile: true },
       });
-    } else if (user.name.trim().length < 2 && profile.name) {
-      user = await prisma.user.update({
-        where: { id: user.id },
-        data: { name: profile.name },
-        include: { professionalProfile: true },
-      });
-    }
+      if (!user) {
+        user = await prisma.user.create({
+          data: {
+            email: profile.email,
+            name: profile.name,
+            passwordHash: null,
+            role: "user",
+          },
+          include: { professionalProfile: true },
+        });
+      } else if (user.name.trim().length < 2 && profile.name) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { name: profile.name },
+          include: { professionalProfile: true },
+        });
+      }
 
-    const token = await reply.jwtSign({ sub: user.id, role: user.role });
-    return { token, user: serializeUser(user) };
+      const token = await reply.jwtSign({ sub: user.id, role: user.role });
+      return { token, user: serializeUser(user) };
+    } catch (err) {
+      request.log.error({ err }, "Falha no login Google");
+      if (err instanceof Error && err.message.includes("Client ID")) {
+        return reply.code(401).send({ error: err.message });
+      }
+      if (err instanceof Error && err.message.includes("Google")) {
+        return reply.code(401).send({ error: err.message });
+      }
+      const prismaMsg = messageFromPrismaError(err);
+      if (prismaMsg) {
+        return reply.code(503).send({ error: prismaMsg });
+      }
+      return reply.code(500).send({ error: "Não foi possível concluir o login com Google." });
+    }
   });
 
   app.get("/api/auth/me", { preHandler: [app.authenticate] }, async (request, reply) => {

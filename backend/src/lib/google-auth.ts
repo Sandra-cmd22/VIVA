@@ -15,13 +15,29 @@ export function assertGoogleOAuth() {
   }
 }
 
+export function googleVerificationErrorMessage(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  if (/audience|Wrong recipient|aud/i.test(text)) {
+    return "O Client ID do Google no servidor não é o mesmo do botão. Use o mesmo GOOGLE_CLIENT_ID na Vercel (app VITE_* e backend).";
+  }
+  if (/expired/i.test(text)) {
+    return "Sessão do Google expirou. Tente entrar de novo.";
+  }
+  return "Não foi possível validar o login com Google. Confira GOOGLE_CLIENT_SECRET no backend.";
+}
+
 export async function verifyGoogleCredential(credential: string): Promise<GoogleProfile> {
   assertGoogleOAuth();
   const client = new OAuth2Client(env.googleClientId, env.googleClientSecret);
-  const ticket = await client.verifyIdToken({
-    idToken: credential,
-    audience: env.googleClientId,
-  });
+  let ticket;
+  try {
+    ticket = await client.verifyIdToken({
+      idToken: credential,
+      audience: env.googleClientId,
+    });
+  } catch (err) {
+    throw new Error(googleVerificationErrorMessage(err));
+  }
   const payload = ticket.getPayload();
   if (!payload?.email) {
     throw new Error("Token Google inválido");

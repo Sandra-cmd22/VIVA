@@ -23,22 +23,23 @@ export function useGoogleAuth() {
   return useContext(GoogleAuthContext);
 }
 
+/** Client ID do botão Google = mesmo configurado no backend (fonte única). */
 export function GoogleAuthProvider({ children }: { children: ReactNode }) {
   const envId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() ?? "";
-  const [clientId, setClientId] = useState(envId);
-  const [ready, setReady] = useState(Boolean(envId));
+  const [clientId, setClientId] = useState("");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (envId) return;
     let cancelled = false;
     void fetch(`${getApiBase()}/auth/google/config`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { clientId?: string | null } | null) => {
-        if (cancelled || !data?.clientId) return;
-        setClientId(String(data.clientId).trim());
+      .then((data: { enabled?: boolean; clientId?: string | null } | null) => {
+        if (cancelled) return;
+        const fromApi = data?.clientId?.trim() ?? "";
+        setClientId(fromApi || envId);
       })
       .catch(() => {
-        /* API offline — segue só com e-mail/senha */
+        if (!cancelled) setClientId(envId);
       })
       .finally(() => {
         if (!cancelled) setReady(true);
@@ -48,15 +49,16 @@ export function GoogleAuthProvider({ children }: { children: ReactNode }) {
     };
   }, [envId]);
 
-  const contextValue = useMemo(
-    () => ({ clientId, ready: ready || Boolean(clientId) }),
-    [clientId, ready],
-  );
+  const contextValue = useMemo(() => ({ clientId, ready }), [clientId, ready]);
 
   const tree = (
     <GoogleAuthContext.Provider value={contextValue}>{children}</GoogleAuthContext.Provider>
   );
 
   if (!clientId) return tree;
-  return <GoogleOAuthProvider clientId={clientId}>{tree}</GoogleOAuthProvider>;
+  return (
+    <GoogleOAuthProvider key={clientId} clientId={clientId}>
+      {tree}
+    </GoogleOAuthProvider>
+  );
 }

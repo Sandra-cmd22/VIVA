@@ -66,7 +66,16 @@ export async function apiRequest<T>(
     if (timer) window.clearTimeout(timer);
   }
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  const raw = await res.text();
+  let data: { error?: string; message?: string } = {};
+  if (raw) {
+    try {
+      data = JSON.parse(raw) as { error?: string; message?: string };
+    } catch {
+      data = { message: raw.slice(0, 240) };
+    }
+  }
+  const apiMessage = data.error ?? data.message;
   if (!res.ok) {
     if (res.status === 502 || res.status === 503) {
       const prodHint =
@@ -74,7 +83,7 @@ export async function apiRequest<T>(
         !/localhost|127\.0\.0\.1/.test(window.location.hostname);
       throw new ApiError(
         prodHint
-          ? (data.error ??
+          ? (apiMessage ??
               "Serviço indisponível. O backend pode estar sem DATABASE_URL ou o banco pode estar offline.")
           : "API indisponível. Na raiz do projeto rode pnpm dev:api ou pnpm dev:all (backend na porta 3000).",
         res.status,
@@ -83,8 +92,12 @@ export async function apiRequest<T>(
     const fallback =
       res.status === 400
         ? "Requisição inválida. Atualize a página e tente de novo."
-        : "Erro na requisição";
-    throw new ApiError(data.error ?? fallback, res.status);
+        : res.status === 404
+          ? "Rota da API não encontrada. Verifique o deploy do backend na Vercel."
+          : res.status === 401
+            ? "Não autorizado. Confira login ou token."
+            : `Erro na requisição (HTTP ${res.status}).`;
+    throw new ApiError(apiMessage ?? fallback, res.status);
   }
-  return data as T;
+  return (raw ? JSON.parse(raw) : {}) as T;
 }
